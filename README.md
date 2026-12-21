@@ -107,3 +107,5 @@ database perlu diverifikasi sebelum rilis komersial. Zip resmi ClamAV
 tidak menerbitkan checksum SHA-256 (hanya tanda tangan PGP);
 provisioning mesin memverifikasi origin TLS, struktur zip, dan
 keberadaan clamd.
+
+Signature sources: official ClamAV database hashes, Sanesecurity hash signatures (ftp.swin.edu.au mirror), MalwareBazaar by abuse.ch recent hashes (requires free Auth-Key secret `ABUSECH_AUTH_KEY`; skipped when unset), plus JagaPC own signatures. Verify each source's redistribution terms before commercial release.

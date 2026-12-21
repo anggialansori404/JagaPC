@@ -375,3 +375,5 @@ zip URL answers a range GET (206) -> bump the constant -> update size
 copy if it moved -> debug build -> Sir updates via Pengaturan
 ('versi baru tersedia' + one-click update, database kept). Check the
 pin whenever a ClamAV security patch release lands.
+
+Sigpack sources (21 Dec 2026): ClamAV + Sanesecurity (.hdb/.hsb via ftp.swin.edu.au, malware-focused files) + MalwareBazaar recent hashes (abuse.ch Auth-Key required since 2025; secret `ABUSECH_AUTH_KEY`, skipped+noted in manifest when unset; community non-commercial/fair-use terms) + own signatures. Per-source counts in manifest.

@@ -41,6 +41,7 @@ jobs:
       - name: Build signature pack
         env:
           SIGPACK_SIGNING_KEY: ${{ secrets.SIGPACK_SIGNING_KEY }}
+          ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
         run: python3 scripts/build_sigpack.py --out dist-sigpack
       - name: Summarize pack
         run: |
@@ -60,7 +61,11 @@ jobs:
               f"- hashes.bin: {size} bytes",
               f"- Signed: {'yes (ed25519)' if signed else 'NO — unsigned dev pack, SIGPACK_SIGNING_KEY secret not set'}",
               "",
-              "Licensing: verify ClamAV database redistribution terms",
+              f"- Sources: {m.get('sources', {})}",
+              "",
+              "Attribution: ClamAV database, Sanesecurity signatures,",
+              "MalwareBazaar by abuse.ch (when Auth-Key configured).",
+              "Licensing: verify redistribution terms of all sources",
               "before any commercial release.",
           ]
           open("dist-sigpack/RELEASE_NOTES.md", "w").write("\n".join(lines) + "\n")

@@ -18,8 +18,16 @@ Without it the pack is published unsigned and manifest.signed=false;
 the client labels it clearly as an unsigned dev pack.
 
 Run in CI on a schedule only — do not hammer the ClamAV mirror.
+Extra sources (merged + deduped, per-source counts in manifest):
+- Sanesecurity hash signatures (.hdb/.hsb) from the public mirror
+  ftp.swin.edu.au — malware-focused, low-FP files only.
+- MalwareBazaar (abuse.ch) recent hashes — requires a free Auth-Key
+  (auth.abuse.ch) in ABUSECH_AUTH_KEY; skipped with a manifest note
+  when unset. Community data: non-commercial/fair-use terms apply.
+
 Licensing: hash values derived from the ClamAV database; verify
-database redistribution terms before commercial release.
+database redistribution terms before commercial release. Sanesecurity
+and abuse.ch attribution in README/PLAN; verify their terms too.
 """
 
 import argparse
@@ -86,6 +94,73 @@ def parse_cvd(data: bytes) -> tuple[dict, dict[int, set[bytes]]]:
     return info, hashes
 
 
+SANESCURITY_BASE = "https://ftp.swin.edu.au/sanesecurity"
+SANESCURITY_FILES = (
+    "rogue.hdb", "malwarehash.hsb", "winnow_malware.hdb",
+    "winnow_extended_malware.hdb", "bofhland_malware_attach.hdb",
+    "hackingteam.hsb",
+)
+
+
+def parse_hash_lines(text: str) -> dict[int, set[bytes]]:
+    hashes: dict[int, set[bytes]] = {1: set(), 2: set(), 3: set()}
+    for line in text.splitlines():
+        fields = line.strip().split(":")
+        if len(fields) < 3:
+            continue
+        hexhash = fields[0].strip().lower()
+        algo = ALGO_BY_HEXLEN.get(len(hexhash))
+        if algo is None:
+            continue
+        try:
+            hashes[algo].add(bytes.fromhex(hexhash))
+        except ValueError:
+            continue
+    return hashes
+
+
+def fetch_sanesecurity() -> dict[int, set[bytes]]:
+    merged: dict[int, set[bytes]] = {1: set(), 2: set(), 3: set()}
+    for name in SANESCURITY_FILES:
+        url = f"{SANESCURITY_BASE}/{name}"
+        req = urllib.request.Request(url, headers={"User-Agent": "JagaPC-sigpack/1.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                text = resp.read().decode("utf-8", "replace")
+        except Exception as e:  # one dead file must not kill the pack
+            print(f"sanesecurity {name}: SKIPPED ({e})")
+            continue
+        hashes = parse_hash_lines(text)
+        for algo in merged:
+            merged[algo] |= hashes[algo]
+        print(f"sanesecurity {name}: "
+              + ", ".join(f"{ALGO_NAME[a]}={len(hashes[a])}" for a in (1, 2, 3)))
+    return merged
+
+
+def fetch_malwarebazaar(auth_key: str) -> dict[int, set[bytes]]:
+    """Recent (48h) hashes CSV; sha256/md5/sha1 columns."""
+    url = f"https://mb-api.abuse.ch/v2/files/exports/{auth_key}/recent.csv"
+    req = urllib.request.Request(url, headers={"User-Agent": "JagaPC-sigpack/1.0"})
+    with urllib.request.urlopen(req, timeout=300) as resp:
+        text = resp.read().decode("utf-8", "replace")
+    hashes: dict[int, set[bytes]] = {1: set(), 2: set(), 3: set()}
+    for line in text.splitlines():
+        line = line.strip().strip('"')
+        if not line or line.startswith("#"):
+            continue
+        for field in line.replace('"', "").split(","):
+            field = field.strip().lower()
+            algo = ALGO_BY_HEXLEN.get(len(field))
+            if algo is None:
+                continue
+            try:
+                hashes[algo].add(bytes.fromhex(field))
+            except ValueError:
+                pass
+    return hashes
+
+
 def merge_own(path: str, hashes: dict[int, set[bytes]]) -> int:
     added = 0
     with open(path) as f:
@@ -142,6 +217,34 @@ def main() -> int:
         print(f"{name}: version {info['version']} ({info['date']}), "
               + ", ".join(f"{ALGO_NAME[a]}={len(hashes[a])}" for a in (1, 2, 3)))
 
+    sources: dict[str, object] = {}
+    before = sum(len(merged[a]) for a in merged)
+    sane = fetch_sanesecurity()
+    for algo in merged:
+        merged[algo] |= sane[algo]
+    sources["sanesecurity"] = {
+        "hashes": sum(len(sane[a]) for a in sane),
+        "new": sum(len(merged[a]) for a in merged) - before,
+        "files": list(SANESCURITY_FILES),
+    }
+    auth_key = os.environ.get("ABUSECH_AUTH_KEY", "").strip()
+    if auth_key:
+        before = sum(len(merged[a]) for a in merged)
+        try:
+            mb = fetch_malwarebazaar(auth_key)
+            for algo in merged:
+                merged[algo] |= mb[algo]
+            sources["malwarebazaar"] = {
+                "hashes": sum(len(mb[a]) for a in mb),
+                "new": sum(len(merged[a]) for a in merged) - before,
+                "feed": "recent.csv (48h)",
+            }
+        except Exception as e:
+            print(f"malwarebazaar: SKIPPED ({e})")
+            sources["malwarebazaar"] = {"skipped": str(e)}
+    else:
+        print("malwarebazaar: SKIPPED (ABUSECH_AUTH_KEY not set)")
+        sources["malwarebazaar"] = {"skipped": "ABUSECH_AUTH_KEY secret not set"}
     own_added = merge_own(args.own, merged)
     hashes_bin = build_hashes_bin(merged)
     counts = {ALGO_NAME[a]: len(merged[a]) for a in (1, 2, 3)}
@@ -157,6 +260,7 @@ def main() -> int:
         "clamav": clamav_info,
         "counts": counts,
         "own_signatures": own_added,
+        "sources": sources,
         "hashes_sha256": hashlib.sha256(hashes_bin).hexdigest(),
         "hashes_size": len(hashes_bin),
         "signed": bool(seed),
