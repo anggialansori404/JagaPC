@@ -5,9 +5,11 @@ on:
     branches: [main]
   pull_request:
 
+# Cancel superseded runs only on PRs. Main pushes queue instead:
+# a cancelled run shows a red X that reads as a failure (Sir, 21 Dec).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   frontend:
