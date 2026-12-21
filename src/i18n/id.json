@@ -78,19 +78,20 @@
     "download": "Proteksi unduhan",
     "downloadSub": "File baru di folder Unduhan dicek sebelum dibuka",
     "copy": "Scan saat copy",
-    "copySub": "Scan saat copy menyusul setelah MVP",
+    "copySub": "Bekerja lewat MangCopy saat menyalin file",
     "engine": "Mesin scan lengkap · ClamAV",
     "engineReady": "Siap · mati saat santai, RAM bebas",
     "engineMissing": "Belum terpasang — scan lengkap belum tersedia",
     "off": "MATI",
-    "later": "TAHAP BERIKUTNYA",
     "engineDownloading": "Mengunduh mesin… {percent}% · {speed} · {connections} koneksi · sisa {eta}",
     "engineStageDownload": "Mengunduh paket ClamAV resmi (~215 MB)",
     "engineStageUnpack": "Membuka paket mesin…",
     "engineStageDatabase": "Mengunduh database virus mesin (~110 MB), bisa beberapa menit",
     "engineReadyVersion": "Siap · versi {version} · mati saat santai, RAM bebas",
     "engineSystem": "Terpasang di sistem · versi {version}",
-    "engineUpdateAvailable": "versi baru {version} tersedia"
+    "engineUpdateAvailable": "versi baru {version} tersedia",
+    "copySubMissing": "Butuh MangCopy terpasang agar file diperiksa saat disalin",
+    "needsMangCopy": "BUTUH MANGCOPY"
   },
   "actions": {
     "scanUsb": "Scan Flashdisk",

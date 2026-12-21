@@ -192,6 +192,28 @@ struct AppStateView {
     /// Baked OTA channel: "debug" | "release" (build-time, immutable).
     channel: String,
     app_version: String,
+    /// MangCopy present on this PC (scan-while-copy works through it).
+    mangcopy_detected: bool,
+}
+
+/// Best-effort MangCopy detection: per-user install dir first, then
+/// Program Files. Informational only — the copy gate lives in MangCopy.
+fn mangcopy_detected_in(bases: &[std::path::PathBuf]) -> bool {
+    bases.iter().any(|b| {
+        let dir = b.join("MangCopy");
+        dir.join("MangCopy.exe").is_file()
+            || std::fs::read_dir(&dir).map(|mut it| {
+                it.any(|e| e.map(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("exe"))).unwrap_or(false))
+            }).unwrap_or(false)
+    })
+}
+
+fn mangcopy_detected() -> bool {
+    let mut bases = Vec::new();
+    for var in ["LOCALAPPDATA", "ProgramFiles", "ProgramFiles(x86)"] {
+        if let Ok(v) = std::env::var(var) { bases.push(std::path::PathBuf::from(v)); }
+    }
+    mangcopy_detected_in(&bases)
 }
 
 fn view(state: &AppState) -> AppStateView {
@@ -208,6 +230,7 @@ fn view(state: &AppState) -> AppStateView {
         engine: state.engine_status(),
         channel: updater::CHANNEL.to_string(),
         app_version: env!("CARGO_PKG_VERSION").to_string(),
+        mangcopy_detected: mangcopy_detected(),
     }
 }
 
@@ -1604,6 +1627,18 @@ mod launch_tests {
         assert!(start_hidden(&args(&["JagaPC.exe", "--hidden"])));
         assert!(start_hidden(&args(&["JagaPC.exe", "--tray"])));
         assert!(!start_hidden(&args(&["JagaPC.exe"])));
+    }
+
+    #[test]
+    fn mangcopy_detection() {
+        let base = std::env::temp_dir().join(format!("jagapc-mc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        assert!(!mangcopy_detected_in(&[base.clone()]));
+        std::fs::create_dir_all(base.join("MangCopy")).unwrap();
+        assert!(!mangcopy_detected_in(&[base.clone()]));
+        std::fs::write(base.join("MangCopy").join("MangCopy.exe"), b"x").unwrap();
+        assert!(mangcopy_detected_in(&[base.clone()]));
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]

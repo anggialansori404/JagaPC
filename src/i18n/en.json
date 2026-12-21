@@ -78,19 +78,20 @@
     "download": "Download protection",
     "downloadSub": "New files in Downloads are checked before you open them",
     "copy": "Scan while copying",
-    "copySub": "Scan-while-copy arrives after the MVP",
+    "copySub": "Works through MangCopy while copying files",
     "engine": "Full scan engine · ClamAV",
     "engineReady": "Ready · off while idle, RAM free",
     "engineMissing": "Not installed — full scan not available yet",
     "off": "OFF",
-    "later": "COMING LATER",
     "engineDownloading": "Downloading engine… {percent}% · {speed} · {connections} connections · {eta} left",
     "engineStageDownload": "Downloading the official ClamAV package (~215 MB)",
     "engineStageUnpack": "Unpacking the engine package…",
     "engineStageDatabase": "Downloading the engine virus database (~110 MB), may take a few minutes",
     "engineReadyVersion": "Ready · version {version} · off while idle, RAM free",
     "engineSystem": "Installed on this system · version {version}",
-    "engineUpdateAvailable": "new version {version} available"
+    "engineUpdateAvailable": "new version {version} available",
+    "copySubMissing": "Needs MangCopy installed to check files while copying",
+    "needsMangCopy": "NEEDS MANGCOPY"
   },
   "actions": {
     "scanUsb": "Scan Flash Drive",

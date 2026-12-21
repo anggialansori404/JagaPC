@@ -59,7 +59,7 @@ interface AppStateView {
   settings: Settings; last_scan: LastScan | null;
   state: StateKey; state_reason: string; scanning: boolean; quarantine_count: number;
   pack: PackInfo; engine: EngineStatus;
-  channel: string; app_version: string;
+  channel: string; app_version: string; mangcopy_detected: boolean;
 }
 interface Progress { scanned_files: number; scanned_dirs: number; findings: number; current_path: string }
 interface Drive { path: string; label: string }
@@ -886,11 +886,12 @@ export default function App() {
                   {settings?.download_protection && settings?.download_mode !== "off"
                     ? t.protection.active : t.protection.off}
                 </span></label>
-              <label className="chk">
-                <input type="checkbox" checked={settings?.copy_protection ?? true}
-                  onChange={(e) => void updateSettings({ copy_protection: e.target.checked })} />
-                <span className="tx"><b>{t.protection.copy}</b><small>{t.protection.copySub}</small></span>
-                <span className="st amber">{t.protection.later}</span></label>
+              <div className="chk">
+                <span className="tx"><b>{t.protection.copy}</b>
+                  <small>{appState?.mangcopy_detected ? t.protection.copySub : t.protection.copySubMissing}</small></span>
+                <span className={`st ${appState?.mangcopy_detected ? "green" : "amber"}`}>
+                  {appState?.mangcopy_detected ? t.protection.active : t.protection.needsMangCopy}
+                </span></div>
               <div className="chk">
                 <span className="tx"><b>{t.protection.engine}</b><small>{engineSub()}</small></span>
                 <span className={`st ${appState?.engine.state === "ready" ? "green" : "amber"}`}>
