@@ -2,7 +2,7 @@
 //! ~50 MB ClamAV zip crawling on a single connection).
 //!
 //! Probe with HEAD; if the server advertises Accept-Ranges and the
-//! file is big enough, split into 6 range chunks downloaded in
+//! file is big enough, split into 8 range chunks downloaded in
 //! parallel threads, each chunk resumable from its `.partN` file.
 //! Falls back to a single resumable stream otherwise. Callers verify
 //! the result exactly as before (zip structure / pack signature) —
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-pub const CHUNKS: u64 = 6;
+pub const CHUNKS: u64 = 8;
 const PARALLEL_MIN_BYTES: u64 = 8 * 1024 * 1024;
 const UA: &str = "JagaPC/0.6 (+https://github.com/anggialansori404/JagaPC)";
 
@@ -24,6 +24,8 @@ pub struct DownloadProgress {
     pub total: Option<u64>,
     pub speed_bps: u64,
     pub eta_secs: Option<u64>,
+    /// Parallel connections in use (1 = single stream fallback).
+    pub connections: u64,
 }
 
 impl DownloadProgress {
@@ -48,7 +50,7 @@ pub fn chunk_ranges(total: u64, chunks: u64) -> Vec<(u64, u64)> {
     out
 }
 
-fn progress_of(done: u64, total: Option<u64>, started: Instant, initial: u64) -> DownloadProgress {
+fn progress_of(done: u64, total: Option<u64>, started: Instant, initial: u64, connections: u64) -> DownloadProgress {
     let elapsed = started.elapsed().as_secs_f64().max(0.001);
     let speed = ((done.saturating_sub(initial)) as f64 / elapsed) as u64;
     let eta = match (total, speed) {
@@ -61,6 +63,7 @@ fn progress_of(done: u64, total: Option<u64>, started: Instant, initial: u64) ->
         total,
         speed_bps: speed,
         eta_secs: eta,
+        connections,
     }
 }
 
@@ -79,8 +82,43 @@ pub fn download(
     dest: &Path,
     progress: &mut dyn FnMut(DownloadProgress),
 ) -> io::Result<()> {
-    // Probe: size + range support. HEAD may be refused; then single.
-    let (total, ranges_ok) = match ureq::head(url).set("User-Agent", UA).call() {
+    // Probe with a 1-byte range GET, NOT HEAD: clamav.net 302s to a
+    // presigned S3 URL signed for GET only, so HEAD lands on S3 as
+    // 403 and the old HEAD probe silently fell back to one stream
+    // (Sir's slow engine download). Range GET returns 206 +
+    // Content-Range with the true total.
+    let (total, ranges_ok) = probe_range(url);
+
+    match total {
+        Some(total) if ranges_ok && total >= PARALLEL_MIN_BYTES => {
+            download_parallel(url, dest, total, progress)
+        }
+        _ => download_single(url, dest, total, progress),
+    }
+}
+
+/// (total, ranges_ok) from a `Range: bytes=0-0` GET; HEAD fallback
+/// for servers that refuse ranged probes but answer HEAD honestly.
+fn probe_range(url: &str) -> (Option<u64>, bool) {
+    if let Ok(resp) = ureq::get(url)
+        .set("User-Agent", UA)
+        .set("Range", "bytes=0-0")
+        .call()
+    {
+        if resp.status() == 206 {
+            let total = resp
+                .header("Content-Range")
+                .and_then(|v| v.rsplit('/').next())
+                .and_then(|v| v.trim().parse::<u64>().ok());
+            return (total, total.is_some());
+        }
+        // 200: ranges ignored; length still useful for single stream.
+        let total = resp
+            .header("Content-Length")
+            .and_then(|v| v.parse::<u64>().ok());
+        return (total, false);
+    }
+    match ureq::head(url).set("User-Agent", UA).call() {
         Ok(resp) => {
             let total = resp
                 .header("Content-Length")
@@ -92,13 +130,6 @@ pub fn download(
             (total, ranges)
         }
         Err(_) => (None, false),
-    };
-
-    match total {
-        Some(total) if ranges_ok && total >= PARALLEL_MIN_BYTES => {
-            download_parallel(url, dest, total, progress)
-        }
-        _ => download_single(url, dest, total, progress),
     }
 }
 
@@ -148,7 +179,7 @@ fn download_parallel(
                     .create(true)
                     .append(true)
                     .open(&part)?;
-                let mut buf = [0u8; 128 * 1024];
+                let mut buf = vec![0u8; 512 * 1024];
                 loop {
                     let n = reader.read(&mut buf)?;
                     if n == 0 {
@@ -173,6 +204,7 @@ fn download_parallel(
                 Some(total),
                 started,
                 initial,
+                ranges.len() as u64,
             ));
             if handles.iter().all(|h| h.is_finished()) {
                 break;
@@ -206,7 +238,7 @@ fn download_parallel(
     for i in 0..ranges.len() {
         let _ = fs::remove_file(part_path(dest, i));
     }
-    progress(progress_of(total, Some(total), started, initial));
+    progress(progress_of(total, Some(total), started, initial, ranges.len() as u64));
     Ok(())
 }
 
@@ -241,7 +273,7 @@ fn download_single(
     let started = Instant::now();
     let initial = if resumed { have } else { 0 };
     let mut done = initial;
-    let mut buf = [0u8; 128 * 1024];
+    let mut buf = vec![0u8; 512 * 1024];
     let mut last = Instant::now();
     loop {
         let n = reader.read(&mut buf)?;
@@ -252,7 +284,7 @@ fn download_single(
         done += n as u64;
         if last.elapsed() >= Duration::from_millis(250) {
             last = Instant::now();
-            progress(progress_of(done, total, started, initial));
+            progress(progress_of(done, total, started, initial, 1));
         }
     }
     drop(file);
@@ -265,7 +297,7 @@ fn download_single(
         }
     }
     fs::rename(&part, dest)?;
-    progress(progress_of(done, total, started, initial));
+    progress(progress_of(done, total, started, initial, 1));
     Ok(())
 }
 
@@ -287,9 +319,9 @@ mod tests {
 
     #[test]
     fn progress_speed_and_eta() {
-        let p = progress_of(50, Some(150), Instant::now(), 0);
+        let p = progress_of(50, Some(150), Instant::now(), 0, 8);
         assert_eq!(p.percent(), Some(33));
-        let done = progress_of(150, Some(150), Instant::now(), 0);
+        let done = progress_of(150, Some(150), Instant::now(), 0, 1);
         assert_eq!(done.eta_secs, Some(0));
     }
 }

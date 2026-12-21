@@ -83,7 +83,7 @@
     "engineMissing": "Belum terpasang — scan lengkap belum tersedia",
     "off": "MATI",
     "later": "TAHAP BERIKUTNYA",
-    "engineDownloading": "Mengunduh mesin… {percent}% · {speed} · sisa {eta}",
+    "engineDownloading": "Mengunduh mesin… {percent}% · {speed} · {connections} koneksi · sisa {eta}",
     "engineStageDownload": "Mengunduh paket ClamAV resmi (~215 MB)",
     "engineStageUnpack": "Membuka paket mesin…",
     "engineStageDatabase": "Mengunduh database virus mesin (~110 MB), bisa beberapa menit",
@@ -214,7 +214,7 @@
     "databaseUnsigned": "Database: {version} · paket belum ditandatangani",
     "engineReady": "Mesin ClamAV: siap · {version}",
     "engineReadyNoVersion": "Mesin ClamAV: siap",
-    "engineDownloading": "Mesin ClamAV: mengunduh {percent}% · {speed} · sisa {eta}"
+    "engineDownloading": "Mesin ClamAV: mengunduh {percent}% · {speed} · {connections} koneksi · sisa {eta}"
   },
   "todo": {
     "legend": "Yang Perlu Dilakukan",

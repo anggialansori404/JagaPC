@@ -38,6 +38,7 @@ pub struct EngineStatus {
     pub downloading_percent: Option<u64>,
     pub downloading_speed_kbps: Option<u64>,
     pub downloading_eta_secs: Option<u64>,
+    pub downloading_connections: Option<u64>,
     pub message: Option<String>,
     /// Pinned latest version JagaPC would install.
     pub latest_version: String,
@@ -55,6 +56,7 @@ impl EngineStatus {
             downloading_percent: None,
             downloading_speed_kbps: None,
             downloading_eta_secs: None,
+            downloading_connections: None,
             message: None,
             latest_version: CLAMAV_VERSION.into(),
             update_available: false,
@@ -202,6 +204,7 @@ pub fn status(data_dir: &Path) -> EngineStatus {
             downloading_percent: None,
             downloading_speed_kbps: None,
             downloading_eta_secs: None,
+            downloading_connections: None,
             message: None,
             latest_version: CLAMAV_VERSION.into(),
         };
@@ -217,6 +220,7 @@ pub fn status(data_dir: &Path) -> EngineStatus {
             downloading_percent: None,
             downloading_speed_kbps: None,
             downloading_eta_secs: None,
+            downloading_connections: None,
             message: None,
         };
     }

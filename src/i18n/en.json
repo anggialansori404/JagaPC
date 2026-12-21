@@ -83,7 +83,7 @@
     "engineMissing": "Not installed — full scan not available yet",
     "off": "OFF",
     "later": "COMING LATER",
-    "engineDownloading": "Downloading engine… {percent}% · {speed} · {eta} left",
+    "engineDownloading": "Downloading engine… {percent}% · {speed} · {connections} connections · {eta} left",
     "engineStageDownload": "Downloading the official ClamAV package (~215 MB)",
     "engineStageUnpack": "Unpacking the engine package…",
     "engineStageDatabase": "Downloading the engine virus database (~110 MB), may take a few minutes",
@@ -214,7 +214,7 @@
     "databaseUnsigned": "Database: {version} · unsigned pack",
     "engineReady": "ClamAV engine: ready · {version}",
     "engineReadyNoVersion": "ClamAV engine: ready",
-    "engineDownloading": "ClamAV engine: downloading {percent}% · {speed} · {eta} left"
+    "engineDownloading": "ClamAV engine: downloading {percent}% · {speed} · {connections} connections · {eta} left"
   },
   "todo": {
     "legend": "To Do",

@@ -26,7 +26,7 @@ interface PackInfo {
 interface EngineStatus {
   state: string; version: string | null; source: string | null;
   db_updated_unix: number | null; downloading_percent: number | null;
-  downloading_speed_kbps: number | null; downloading_eta_secs: number | null;
+  downloading_speed_kbps: number | null; downloading_eta_secs: number | null; downloading_connections: number | null;
   message: string | null; latest_version: string; update_available: boolean;
 }
 interface ScanReport {
@@ -522,7 +522,7 @@ export default function App() {
       ? fmt(t.statusbar.engineReady, { version: appState.engine.version })
       : t.statusbar.engineReadyNoVersion)
     : appState?.engine.state === "downloading"
-      ? fmt(t.statusbar.engineDownloading, { percent: appState.engine.downloading_percent ?? 0, speed: fmtSpeed(appState.engine.downloading_speed_kbps), eta: fmtEta(appState.engine.downloading_eta_secs) })
+      ? fmt(t.statusbar.engineDownloading, { percent: appState.engine.downloading_percent ?? 0, speed: fmtSpeed(appState.engine.downloading_speed_kbps), eta: fmtEta(appState.engine.downloading_eta_secs), connections: appState.engine.downloading_connections ?? 1 })
       : t.statusbar.engine;
 
   const ageText = (f: Finding): string | null => {
@@ -893,7 +893,7 @@ export default function App() {
                 <span className="tx"><b>{t.protection.engine}</b><small>{engineSub()}</small></span>
                 <span className={`st ${appState?.engine.state === "ready" ? "green" : "amber"}`}>
                   {appState?.engine.state === "ready" ? t.protection.ready
-                    : appState?.engine.state === "downloading" ? fmt(t.protection.engineDownloading, { percent: appState.engine.downloading_percent ?? 0, speed: fmtSpeed(appState.engine.downloading_speed_kbps), eta: fmtEta(appState.engine.downloading_eta_secs) })
+                    : appState?.engine.state === "downloading" ? fmt(t.protection.engineDownloading, { percent: appState.engine.downloading_percent ?? 0, speed: fmtSpeed(appState.engine.downloading_speed_kbps), eta: fmtEta(appState.engine.downloading_eta_secs), connections: appState.engine.downloading_connections ?? 1 })
                     : t.protection.missing}
                 </span></div>
             </fieldset>
@@ -1093,7 +1093,7 @@ export default function App() {
                   <button className="btn primary" disabled={appState?.engine.state === "downloading"}
                     onClick={() => void engineInstall()}>
                     <BtnIcon name="db" />{appState?.engine.state === "downloading"
-                      ? fmt(t.protection.engineDownloading, { percent: appState.engine.downloading_percent ?? 0, speed: fmtSpeed(appState.engine.downloading_speed_kbps), eta: fmtEta(appState.engine.downloading_eta_secs) })
+                      ? fmt(t.protection.engineDownloading, { percent: appState.engine.downloading_percent ?? 0, speed: fmtSpeed(appState.engine.downloading_speed_kbps), eta: fmtEta(appState.engine.downloading_eta_secs), connections: appState.engine.downloading_connections ?? 1 })
                       : t.actions.downloadEngine}
                   </button>
                 )}
