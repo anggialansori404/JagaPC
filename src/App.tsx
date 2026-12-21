@@ -120,7 +120,7 @@ export default function App() {
   const [trustMsg, setTrustMsg] = useState<string | null>(null);
   const [trustAllConfirm, setTrustAllConfirm] = useState<Finding[] | null>(null);
   const [logMsg, setLogMsg] = useState<string | null>(null);
-  const [modal, setModal] = useState<null | "trusted" | "findings" | "about" | "changelog">(null);
+  const [modal, setModal] = useState<null | "trusted" | "findings" | "about" | "changelog" | "credits">(null);
   const [menuOpen, setMenuOpen] = useState<null | "file" | "scan" | "tools" | "help">(null);
   const [trustSearch, setTrustSearch] = useState("");
   const [findingSearch, setFindingSearch] = useState("");
@@ -728,6 +728,7 @@ export default function App() {
           ["help", t.menu.help, [
             [t.menu.betaGuide, () => void openExternal("https://github.com/anggialansori404/JagaPC/blob/main/docs/BETA.md")],
             [t.menu.changelog, () => setModal("changelog")],
+            [t.menu.credits, () => setModal("credits")],
             [t.menu.about, () => setModal("about")],
           ]],
         ] as Array<[typeof menuOpen, string, Array<[string, () => void]>]>).map(([key, label, items]) => (
@@ -1160,7 +1161,8 @@ export default function App() {
             <div className="modalhead">
               <b>{modal === "trusted" ? t.modal.trustedTitle
                 : modal === "findings" ? t.modal.findingsTitle
-                : modal === "changelog" ? t.modal.changelogTitle : t.about.title}</b>
+                : modal === "changelog" ? t.modal.changelogTitle
+                : modal === "credits" ? t.credits.title : t.about.title}</b>
               <button className="modalx" aria-label={t.modal.close} title={t.modal.close}
                 onClick={() => setModal(null)}>✕</button>
             </div>
@@ -1233,7 +1235,26 @@ export default function App() {
                       {t.about.changelog}</button>
                     <button className="btn" onClick={() => void openExternal("https://github.com/anggialansori404/JagaPC")}>
                       {t.about.repo}</button>
+                    <button className="btn" onClick={() => setModal("credits")}>
+                      {t.about.credits}</button>
                   </div>
+                </div>)}
+              {modal === "credits" && (
+                <div className="creditsbox">
+                  <p className="sub">{t.credits.intro}</p>
+                  {([
+                    [t.credits.clamav, "https://www.clamav.net"],
+                    [t.credits.sanesecurity, "https://sanesecurity.com"],
+                    [t.credits.malwarebazaar, "https://bazaar.abuse.ch"],
+                    [t.credits.stack, "https://tauri.app"],
+                  ] as Array<[string, string]>).map(([text, url]) => (
+                    <div className="chk" key={url}>
+                      <span className="tx"><small>{text}</small></span>
+                      <span className="st"><button className="btn sm"
+                        onClick={() => void openExternal(url)}>{t.credits.visit}</button></span>
+                    </div>))}
+                  <div className="chk"><span className="tx"><small>{t.credits.own}</small></span></div>
+                  <p className="note">{t.credits.note}</p>
                 </div>)}
             </div>
             {((modal === "trusted" && trusted.length > 0) ||

@@ -26,6 +26,10 @@ file ini sendiri tetap catatan tonggak yang dikurasi manual.
 - Tombol Salin Log Scan untuk menyalin laporan hasil scan.
 - Jendela Tentang JagaPC dan catatan perubahan ini, bisa dibuka
   dari menu Bantuan.
+- Kredit & Lisensi di menu Bantuan dan jendela Tentang: database
+  virus yang dipakai JagaPC adalah hasil kerja ClamAV (Cisco),
+  Sanesecurity, dan MalwareBazaar oleh abuse.ch — kini dicantumkan
+  resmi di aplikasi dan README, lengkap dengan tautan situs resminya.
 - Mesin ClamAV naik ke versi 1.5.5, dengan pemberitahuan bila ada
   versi mesin yang lebih baru dan tombol update satu klik yang
   tidak menghapus database virus.

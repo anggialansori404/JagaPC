@@ -1443,9 +1443,30 @@ fn take_pending_scan(state: State<'_, Arc<AppState>>) -> Option<String> {
     state.pending_scan.lock().unwrap().take()
 }
 
+/// Exact official destinations the UI may open: JagaPC repo plus the
+/// credited upstream projects (About > Kredit & Lisensi).
+const ALLOWED_URL_PREFIXES: &[&str] = &[
+    "https://github.com/anggialansori404/JagaPC",
+    "https://www.clamav.net",
+    "https://sanesecurity.com",
+    "https://bazaar.abuse.ch",
+    "https://tauri.app",
+];
+
+fn url_allowed(url: &str) -> bool {
+    // Prefix must end at a host/path boundary so lookalike hosts
+    // (clamav.net.evil.example) never pass.
+    ALLOWED_URL_PREFIXES.iter().any(|prefix| {
+        url == *prefix
+            || url
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with('/') || rest.starts_with('#'))
+    })
+}
+
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://github.com/anggialansori404/JagaPC") {
+    if !url_allowed(&url) {
         return Err("url not allowed".into());
     }
     #[cfg(windows)]
@@ -1616,7 +1637,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod launch_tests {
-    use super::{mangcopy_detected_in, start_hidden};
+    use super::{mangcopy_detected_in, start_hidden, url_allowed};
 
     fn args(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -1639,6 +1660,22 @@ mod launch_tests {
         std::fs::write(base.join("MangCopy").join("MangCopy.exe"), b"x").unwrap();
         assert!(mangcopy_detected_in(std::slice::from_ref(&base)));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn open_url_allowlist() {
+        assert!(url_allowed("https://github.com/anggialansori404/JagaPC"));
+        assert!(url_allowed(
+            "https://github.com/anggialansori404/JagaPC/blob/main/docs/BETA.md"
+        ));
+        assert!(url_allowed("https://www.clamav.net"));
+        assert!(url_allowed("https://sanesecurity.com"));
+        assert!(url_allowed("https://bazaar.abuse.ch"));
+        assert!(url_allowed("https://tauri.app"));
+        assert!(!url_allowed("https://www.clamav.net.evil.example"));
+        assert!(!url_allowed("https://evil.example/?x=https://www.clamav.net"));
+        assert!(!url_allowed("http://www.clamav.net"));
+        assert!(!url_allowed("https://github.com/anggialansori404/Other"));
     }
 
     #[test]

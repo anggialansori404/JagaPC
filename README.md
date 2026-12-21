@@ -98,6 +98,27 @@ CI per push/PR: frontend + i18n, `cargo test` + clippy, Windows build
 `.github/workflows/sigpack.yml`. Rencana lengkap di
 [PLAN.md](PLAN.md), desain terkunci di [DESIGN.md](DESIGN.md).
 
+## Kredit
+
+JagaPC berdiri di atas kerja banyak orang — database virus dan
+teknologi berikut bukan buatan kami:
+
+- **[ClamAV](https://www.clamav.net)** (Cisco) — mesin scan lengkap
+  dan database virus utama, berlisensi GPLv2.
+- **[Sanesecurity](https://sanesecurity.com)** — tanda tangan
+  tambahan untuk phishing, scam, dan malware.
+- **[MalwareBazaar](https://bazaar.abuse.ch)** oleh
+  [abuse.ch](https://abuse.ch) — hash sampel malware paling baru.
+- **[Tauri](https://tauri.app)**, **[Rust](https://www.rust-lang.org)**,
+  dan **[React](https://react.dev)** — fondasi aplikasi desktop ini
+  (MIT/Apache-2.0).
+
+Ditambah tanda tangan JagaPC sendiri untuk ancaman khas Indonesia,
+misalnya virus shortcut flashdisk. Nama dan merek di atas milik
+pemiliknya masing-masing; JagaPC tidak berafiliasi dengan Cisco,
+Sanesecurity, maupun abuse.ch. Kredit yang sama tampil di dalam
+aplikasi: menu Bantuan → Kredit & Lisensi.
+
 ## Lisensi & catatan
 
 ClamAV berlisensi GPLv2; JagaPC hanya menjalankan clamd/freshclam

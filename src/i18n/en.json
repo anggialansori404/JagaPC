@@ -22,7 +22,8 @@
     "settings": "Settings",
     "betaGuide": "Beta Guide",
     "about": "About JagaPC",
-    "changelog": "Changelog"
+    "changelog": "Changelog",
+    "credits": "Credits & Licenses"
   },
   "tabs": {
     "home": "Home",
@@ -397,6 +398,18 @@
     "copyright": "© 2026 Anggi Al Ansori · JagaPC",
     "repo": "GitHub Repository",
     "changelog": "View Changelog",
-    "changelogNote": "The changelog is written in Indonesian."
+    "changelogNote": "The changelog is written in Indonesian.",
+    "credits": "Credits & Licenses"
+  },
+  "credits": {
+    "title": "Credits & Licenses",
+    "intro": "JagaPC stands on other people's work. The virus databases and technology below are not ours — thanks to their makers.",
+    "clamav": "ClamAV (Cisco) — full scan engine and main virus database. GPLv2 licensed; JagaPC runs it as a separate process and never links libclamav.",
+    "sanesecurity": "Sanesecurity — extra signatures for phishing, scams, and malware complementing the ClamAV database.",
+    "malwarebazaar": "MalwareBazaar by abuse.ch — hashes of the newest malware samples, so fresh threats are recognized quickly.",
+    "stack": "Tauri, Rust, and React — the foundation of this desktop app (MIT/Apache-2.0).",
+    "own": "JagaPC's own signatures for Indonesia-specific threats, such as the flash-drive shortcut worm.",
+    "visit": "Visit official site",
+    "note": "Names and trademarks above belong to their owners. JagaPC is not affiliated with Cisco, Sanesecurity, or abuse.ch."
   }
 }

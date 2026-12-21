@@ -22,7 +22,8 @@
     "settings": "Pengaturan",
     "betaGuide": "Panduan Beta",
     "about": "Tentang JagaPC",
-    "changelog": "Catatan Perubahan"
+    "changelog": "Catatan Perubahan",
+    "credits": "Kredit & Lisensi"
   },
   "tabs": {
     "home": "Beranda",
@@ -397,6 +398,18 @@
     "copyright": "© 2026 Anggi Al Ansori · JagaPC",
     "repo": "Repositori GitHub",
     "changelog": "Lihat Changelog",
-    "changelogNote": "Catatan perubahan ditulis dalam Bahasa Indonesia."
+    "changelogNote": "Catatan perubahan ditulis dalam Bahasa Indonesia.",
+    "credits": "Kredit & Lisensi"
+  },
+  "credits": {
+    "title": "Kredit & Lisensi",
+    "intro": "JagaPC berdiri di atas kerja banyak orang. Database virus dan teknologi berikut bukan buatan kami — terima kasih kepada para pembuatnya.",
+    "clamav": "ClamAV (Cisco) — mesin scan lengkap dan database virus utama. Berlisensi GPLv2; JagaPC menjalankannya sebagai proses terpisah dan tidak menautkan libclamav.",
+    "sanesecurity": "Sanesecurity — tanda tangan tambahan untuk phishing, scam, dan malware yang melengkapi database ClamAV.",
+    "malwarebazaar": "MalwareBazaar oleh abuse.ch — hash sampel malware paling baru, supaya ancaman yang baru muncul cepat dikenali.",
+    "stack": "Tauri, Rust, dan React — fondasi aplikasi desktop ini (MIT/Apache-2.0).",
+    "own": "Tanda tangan JagaPC sendiri untuk ancaman khas Indonesia, misalnya virus shortcut flashdisk.",
+    "visit": "Kunjungi situs resmi",
+    "note": "Nama dan merek di atas milik pemiliknya masing-masing. JagaPC tidak berafiliasi dengan Cisco, Sanesecurity, maupun abuse.ch."
   }
 }
