@@ -377,3 +377,11 @@ copy if it moved -> debug build -> Sir updates via Pengaturan
 pin whenever a ClamAV security patch release lands.
 
 Sigpack sources (21 Dec 2026): ClamAV + Sanesecurity (.hdb/.hsb via ftp.swin.edu.au, malware-focused files) + MalwareBazaar recent hashes (abuse.ch Auth-Key required since 2025; secret `ABUSECH_AUTH_KEY`, skipped+noted in manifest when unset; community non-commercial/fair-use terms) + own signatures. Per-source counts in manifest.
+
+
+## Deep Scan warm-start + database repair (21 Dec 2026)
+
+- Opening the Scan tab (or hovering Deep Scan) warm-starts clamd in the background; leaving the tab cancels an unfinished warm-up. Keep-warm window is a Settings choice, default 15 minutes, then the reaper frees the ~1.2 GB database RAM.
+- Engine start shows phase copy (starting / loading database / downloading database / scanning / ready) with an elapsed timer.
+- Missing main/daily database (freshclam never completed, engine update moved it) is auto-repaired via freshclam with progress instead of erroring; readiness timeout 180s; failures show the clamd/freshclam log tail with a copy button.
+- clamd.conf audit: database parse dominates load time and cannot be trimmed without dropping signatures, so detection stays fully on (Bytecode, PE/ELF/OLE2/PDF/HTML/Archive, heuristics). Speed comes from warm-start, CONTSCAN multithreading for folders (MaxThreads = CPU count clamped 2-4), cache on, no clean-file logging.

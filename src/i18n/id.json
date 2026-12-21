@@ -170,7 +170,7 @@
     "autoUpdateSub": "Hanya saat PC santai dan terhubung listrik",
     "lightMode": "Mode ringan",
     "lightModeSub": "Untuk PC RAM kecil: scan cepat saja, tanpa mesin lengkap",
-    "engineNote": "Mesin hanya menyala saat scan lengkap, memakai sekitar 1,2 GB RAM, lalu mati sendiri setelah 5 menit tidak dipakai.",
+    "engineNote": "Mesin dipanaskan di tab Scan, memakai sekitar 1,2 GB RAM, lalu mati sendiri setelah masa siaga.",
     "usb": "Flashdisk (USB)",
     "usbMode": "Saat flashdisk dicolok",
     "usbModeSub": "Apa yang JagaPC lakukan begitu flashdisk terdeteksi",
@@ -208,7 +208,10 @@
     "copyLogSub": "Laporan teks hasil scan terakhir untuk ditempel ke chat saat debug.",
     "trustOpen": "Buka",
     "trustCount": "File yang Dipercaya ({count})",
-    "aboutOpen": "Tentang JagaPC"
+    "aboutOpen": "Tentang JagaPC",
+    "keepWarm": "Mesin tetap siaga",
+    "keepWarmSub": "Berapa lama mesin ClamAV tetap termuat setelah dipakai sebelum RAM-nya dibebaskan",
+    "keepWarmMin": "{minutes} menit"
   },
   "statusbar": {
     "database": "Database: bawaan · paket tanda tangan menyusul",
@@ -253,11 +256,11 @@
     "quarantineItem": "Karantina",
     "quarantinedItem": "{name} masuk karantina.",
     "deepLegend": "Scan Lengkap · Mesin ClamAV",
-    "deepSub": "Memakai mesin ClamAV untuk membongkar isi file di lokasi di atas. Memakai sekitar 1,2 GB RAM selama scan, lalu mesin mati sendiri setelah 5 menit.",
+    "deepSub": "Memakai mesin ClamAV untuk membongkar isi file di lokasi di atas. Memakai sekitar 1,2 GB RAM selama scan; mesin dipanaskan saat tab ini dibuka dan mati sendiri setelah masa siaga di Pengaturan.",
     "deepNeedPath": "Isi lokasi dulu, lalu Scan Lengkap.",
     "deepLightMode": "Mode ringan aktif: scan lengkap dimatikan. Matikan Mode ringan di Pengaturan untuk memakai mesin.",
-    "deepStarting": "Menyalakan mesin ClamAV, memuat database…",
-    "deepScanning": "Mesin ClamAV sedang memeriksa…",
+    "deepStarting": "Menyalakan mesin ClamAV… ({elapsed})",
+    "deepScanning": "Mesin ClamAV sedang memeriksa… ({elapsed})",
     "deepNotInstalled": "Mesin ClamAV belum terpasang. Pasang dulu di Pengaturan.",
     "trustItem": "Percaya",
     "trustedItem": "{name} dipercaya. File ini tidak akan ditandai lagi selama isinya tidak berubah.",
@@ -285,7 +288,10 @@
     "ageMonths": "{count} bulan lalu",
     "ageYears": "{count} tahun lalu",
     "dupGroup": "{name} · {count} file",
-    "dupGroupSub": "File yang sama beberapa kali (salinan/versi lama)."
+    "dupGroupSub": "File yang sama beberapa kali (salinan/versi lama).",
+    "deepLoading": "Memuat database virus ke memori — bagian paling lama, biasanya di bawah semenit… ({elapsed})",
+    "deepDatabase": "Database virus belum ada — mengunduh otomatis (freshclam)… ({elapsed})",
+    "deepReady": "Mesin siap — Scan Lengkap langsung jalan."
   },
   "reason": {
     "hashKnownBad": "Sidik jari file cocok dengan virus yang dikenal",

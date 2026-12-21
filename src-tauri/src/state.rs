@@ -33,6 +33,7 @@ pub enum DownloadMode {
 }
 
 fn default_true() -> bool { true }
+fn default_keep_warm() -> u32 { 15 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -45,6 +46,10 @@ pub struct Settings {
     /// engine is installed). Default off: starting clamd costs
     /// ~1.2 GB RAM, too heavy to surprise anyone with per download.
     pub engine_on_download: bool,
+    /// Minutes clamd stays warm after last use (deep scan / warm-up)
+    /// before the reaper stops it and frees ~1.2 GB RAM. Default 15.
+    #[serde(default = "default_keep_warm")]
+    pub keep_warm_minutes: u32,
     /// Toggle persisted now; scan-while-copy is post-MVP.
     pub copy_protection: bool,
     pub auto_update: bool,
@@ -71,6 +76,7 @@ impl Default for Settings {
             download_protection: true,
             download_mode: DownloadMode::Ask,
             engine_on_download: false,
+            keep_warm_minutes: 15,
             copy_protection: true,
             auto_update: true,
             light_mode: false,

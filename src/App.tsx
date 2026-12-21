@@ -42,7 +42,7 @@ interface TrustEntry { sha256: string; name: string; path: string; trusted_at_un
 interface Settings {
   usb_protection: boolean; usb_mode: UsbMode; download_protection: boolean;
   download_mode: DownloadMode; engine_on_download: boolean;
-  copy_protection: boolean; auto_update: boolean; light_mode: boolean;
+  copy_protection: boolean; auto_update: boolean; light_mode: boolean; keep_warm_minutes: number;
   autostart: boolean; context_menu: boolean; first_run_done: boolean; language: string;
 }
 interface DownloadAlert { finding: Finding; auto_quarantined: boolean }
@@ -107,6 +107,9 @@ export default function App() {
   const [dbMsg, setDbMsg] = useState<string | null>(null);
   const [engineMsg, setEngineMsg] = useState<string | null>(null);
   const [deepStage, setDeepStage] = useState<string | null>(null);
+  const [warmStage, setWarmStage] = useState<string | null>(null);
+  const [deepElapsed, setDeepElapsed] = useState(0);
+  const deepStartRef = useRef<number | null>(null);
   const [downloadAlert, setDownloadAlert] = useState<DownloadAlert | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
@@ -137,6 +140,23 @@ export default function App() {
   settingsRef.current = settings;
 
   useEffect(() => { document.documentElement.lang = locale; document.title = t.app.title; }, [locale, t]);
+  // Elapsed timer while the engine loads/scans, so the wait is legible.
+  useEffect(() => {
+    if (!deepStage && !(warmStage && warmStage !== "ready")) return;
+    if (deepStartRef.current === null) deepStartRef.current = Date.now();
+    const id = setInterval(() => {
+      if (deepStartRef.current) setDeepElapsed(Math.floor((Date.now() - deepStartRef.current) / 1000));
+    }, 500);
+    return () => clearInterval(id);
+  }, [deepStage, warmStage]);
+  // Warm-start: opening the Scan tab begins the clamd database load
+  // in the background; leaving cancels an unfinished warm-up.
+  useEffect(() => {
+    if (tab !== "scan") return;
+    deepStartRef.current = Date.now(); setDeepElapsed(0);
+    void invoke("warm_engine").catch(() => { /* no engine / light mode */ });
+    return () => { void invoke("cancel_warm_engine").catch(() => {}); setWarmStage(null); };
+  }, [tab]);
 
   const refreshState = useCallback(async () => {
     try { setAppState(await invoke<AppStateView>("get_app_state")); } catch { /* browser dev */ }
@@ -194,6 +214,7 @@ export default function App() {
       listen<Progress>("scan-progress", (e) => setProgress(e.payload)),
       listen<number | null>("pack-progress", (e) => setPackPercent(e.payload)),
       listen<string>("deep-scan-stage", (e) => setDeepStage(e.payload)),
+      listen<string>("engine-warm-stage", (e) => setWarmStage(e.payload)),
       listen("tray-quick-scan", () => { void runScanCommand("scan_quick", {}); }),
       listen<string>("context-scan", (e) => { void runScanCommand("scan_path", { path: e.payload }); }),
       listen<DownloadAlert>("download-alert", (e) => setDownloadAlert(e.payload)),
@@ -397,10 +418,10 @@ export default function App() {
     if (!scanPath.trim()) { setScanError(t.scanReal.deepNeedPath); return; }
     if (settings?.light_mode) { setScanError(t.scanReal.deepLightMode); return; }
     if (appState?.engine.state !== "ready") { setScanError(t.scanReal.deepNotInstalled); return; }
-    setDeepStage("starting");
+    deepStartRef.current = Date.now(); setDeepElapsed(0); setDeepStage("starting");
     try {
       await runScanCommand("deep_scan", { path: scanPath.trim() });
-    } finally { setDeepStage(null); }
+    } finally { setDeepStage(null); deepStartRef.current = null; }
   };
   const quarantineDownload = async () => {
     if (!downloadAlert) return;
@@ -944,10 +965,17 @@ export default function App() {
           <fieldset><legend>{t.scanReal.deepLegend}</legend>
             <div className="chk"><span className="tx"><small>{t.scanReal.deepSub}</small></span>
               <span className="st"><button className="btn" disabled={scanning}
+                onMouseEnter={() => void invoke("warm_engine").catch(() => {})}
                 onClick={() => void deepScan()}>
                 <BtnIcon name="pc" />{t.actions.deepScan}</button></span></div>
-            {deepStage && <div className="chk"><span className="tx"><small>
-              {deepStage === "starting" ? t.scanReal.deepStarting : t.scanReal.deepScanning}
+            {(deepStage || warmStage) && <div className="chk"><span className="tx"><small>
+              {fmt(
+                deepStage === "database" || warmStage === "database" ? t.scanReal.deepDatabase
+                : deepStage === "scanning" ? t.scanReal.deepScanning
+                : deepStage === "ready" || warmStage === "ready" ? t.scanReal.deepReady
+                : deepStage === "loading" || warmStage === "loading" ? t.scanReal.deepLoading
+                : t.scanReal.deepStarting,
+                { elapsed: `${Math.floor(deepElapsed / 60)}:${String(deepElapsed % 60).padStart(2, "0")}` })}
             </small></span></div>}
           </fieldset>
           {scanning && (<>
@@ -961,7 +989,9 @@ export default function App() {
             </div>
           </>)}
           {scanError && <div className="alert bad"><div className="ic"><LampIcon state="bad" /></div>
-            <div><b>{scanError}</b></div></div>}
+            <div><b style={{ whiteSpace: "pre-wrap" }}>{scanError}</b>
+            <div className="actions"><button className="btn" onClick={() => void navigator.clipboard.writeText(scanError).catch(() => {})}>
+              {t.scanReal.copyLog}</button></div></div></div>}
           {report && !scanning && (<>
             {report.cancelled && <p className="sub">{t.scanReal.cancelled}</p>}
             <p className="sub">{fmt(t.scanReal.summary, {
@@ -1103,6 +1133,11 @@ export default function App() {
                 )}
               </span></span></div>
             {engineMsg && <div className="chk"><span className="tx"><small>{engineMsg}</small></span></div>}
+            <div className="chk"><span className="tx"><b>{t.settings.keepWarm}</b><small>{t.settings.keepWarmSub}</small></span>
+              <span className="st"><select value={settings?.keep_warm_minutes ?? 15}
+                onChange={(e) => void updateSettings({ keep_warm_minutes: Number(e.target.value) })}>
+                {[5, 15, 30, 60].map((m) => <option key={m} value={m}>{fmt(t.settings.keepWarmMin, { minutes: m })}</option>)}
+              </select></span></div>
           </fieldset>
           <fieldset><legend>{t.settings.general}</legend>
             <label className="chk"><input type="checkbox" checked={settings?.auto_update ?? true}

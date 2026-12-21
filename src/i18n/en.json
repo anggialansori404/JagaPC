@@ -170,7 +170,7 @@
     "autoUpdateSub": "Only while the PC is idle and plugged in",
     "lightMode": "Light mode",
     "lightModeSub": "For low-RAM PCs: quick scan only, no full engine",
-    "engineNote": "The engine only runs during a full scan, uses about 1.2 GB RAM, then turns itself off after 5 idle minutes.",
+    "engineNote": "The engine warms up on the Scan tab, uses about 1.2 GB RAM, then turns itself off after the keep-warm window.",
     "usb": "Flash drive (USB)",
     "usbMode": "When a flash drive is plugged in",
     "usbModeSub": "What JagaPC does as soon as a flash drive is detected",
@@ -208,7 +208,10 @@
     "copyLogSub": "Plain-text report of the last scan to paste into chat for debugging.",
     "trustOpen": "Open",
     "trustCount": "Trusted Files ({count})",
-    "aboutOpen": "About JagaPC"
+    "aboutOpen": "About JagaPC",
+    "keepWarm": "Keep engine warm",
+    "keepWarmSub": "How long the ClamAV engine stays loaded after use before freeing its RAM",
+    "keepWarmMin": "{minutes} minutes"
   },
   "statusbar": {
     "database": "Database: built-in · signature pack coming",
@@ -253,11 +256,11 @@
     "quarantineItem": "Quarantine",
     "quarantinedItem": "{name} moved to quarantine.",
     "deepLegend": "Deep Scan · ClamAV Engine",
-    "deepSub": "Uses the ClamAV engine to unpack and inspect file contents at the location above. Uses about 1.2 GB RAM while scanning, then the engine stops itself after 5 minutes.",
+    "deepSub": "Uses the ClamAV engine to unpack and inspect file contents at the location above. Uses about 1.2 GB RAM while scanning; the engine warms up when you open this tab and stops itself after the keep-warm window in Settings.",
     "deepNeedPath": "Enter a location first, then Deep Scan.",
     "deepLightMode": "Light mode is on: deep scan is disabled. Turn Light mode off in Settings to use the engine.",
-    "deepStarting": "Starting the ClamAV engine, loading database…",
-    "deepScanning": "ClamAV engine is scanning…",
+    "deepStarting": "Starting the ClamAV engine… ({elapsed})",
+    "deepScanning": "ClamAV engine is scanning… ({elapsed})",
     "deepNotInstalled": "ClamAV engine is not installed yet. Install it in Settings first.",
     "trustItem": "Trust",
     "trustedItem": "{name} trusted. This file will not be flagged again unless its content changes.",
@@ -285,7 +288,10 @@
     "ageMonths": "{count} months ago",
     "ageYears": "{count} years ago",
     "dupGroup": "{name} · {count} files",
-    "dupGroupSub": "The same file several times (copies/older versions)."
+    "dupGroupSub": "The same file several times (copies/older versions).",
+    "deepLoading": "Loading the virus database into memory — the slow part, usually under a minute… ({elapsed})",
+    "deepDatabase": "Virus database missing — downloading it automatically (freshclam)… ({elapsed})",
+    "deepReady": "Engine ready — Deep Scan will start instantly."
   },
   "reason": {
     "hashKnownBad": "File fingerprint matches a known virus",

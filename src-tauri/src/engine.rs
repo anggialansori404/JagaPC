@@ -9,7 +9,7 @@
 //! only the managed copy.
 //!
 //! Optimal mode: engine never resident by default. Deep scan starts
-//! clamd on demand, keeps it warm ~5 minutes, then stops it and
+//! clamd on demand, keeps it warm (default 15 minutes, setting), then stops it and
 //! releases the ~1.2 GB database RAM. ConcurrentDatabaseReload is off
 //! so a reload never doubles RAM during use.
 
@@ -19,13 +19,13 @@ use std::io::{self, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// Pinned engine version (latest stable; bump procedure in PLAN.md).
 pub const CLAMAV_VERSION: &str = "1.5.5";
 pub const CLAMD_PORT: u16 = 13310;
-pub const WARM_SECS: u64 = 300;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EngineStatus {
@@ -242,15 +242,36 @@ pub fn clamd_conf_with_db(data_dir: &Path, db_path: &Path) -> String {
         .join("clamd.log")
         .to_string_lossy()
         .replace('\\', "/");
+    // Load-speed audit (21 Dec): database parse dominates start time
+    // and cannot be trimmed without dropping signatures. What we can
+    // do: keep every detection surface explicit/on (no weakening),
+    // cache enabled for repeat scans, enough threads for CONTSCAN
+    // directory scans, no clean-file logging. Bytecode stays ON —
+    // bytecode.cvd is tiny and catches variant families.
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get().clamp(2, 4))
+        .unwrap_or(2);
     format!(
         "# Written by JagaPC — managed ClamAV engine, on-demand only.\n\
          TCPSocket {CLAMD_PORT}\n\
          TCPAddr 127.0.0.1\n\
          DatabaseDirectory {db}\n\
          ConcurrentDatabaseReload no\n\
-         MaxThreads 2\n\
+         MaxThreads {threads}\n\
+         IdleTimeout 30\n\
+         Bytecode yes\n\
+         ScanPE yes\n\
+         ScanELF yes\n\
+         ScanOLE2 yes\n\
+         ScanPDF yes\n\
+         ScanHTML yes\n\
+         ScanArchive yes\n\
+         HeuristicAlerts yes\n\
          MaxScanSize 256M\n\
          MaxFileSize 128M\n\
+         MaxRecursion 16\n\
+         MaxFiles 10000\n\
+         LogClean no\n\
          LogFile {log}\n\
          LogTime yes\n\
          Foreground yes\n"
@@ -441,11 +462,16 @@ fn clamd_ping() -> bool {
         .unwrap_or(false)
 }
 
-/// Warm daemon handle: started on demand, stopped after WARM_SECS idle
-/// by the reaper thread in lib.rs.
+/// Warm daemon handle: started on demand / warm-up, stopped after
+/// the keep-warm window by the reaper thread in lib.rs.
 pub struct Daemon {
     pub child: Mutex<Option<Child>>,
     pub last_used: Mutex<Instant>,
+    /// Serializes engine starts: warm-up and deep scan never spawn
+    /// two clamd processes; the second caller waits, then reuses.
+    start_lock: Mutex<()>,
+    /// Set by cancel_warm(): aborts an in-progress warm-up load.
+    cancel: AtomicBool,
 }
 
 impl Daemon {
@@ -453,6 +479,8 @@ impl Daemon {
         Self {
             child: Mutex::new(None),
             last_used: Mutex::new(Instant::now()),
+            start_lock: Mutex::new(()),
+            cancel: AtomicBool::new(false),
         }
     }
     pub fn touch(&self) {
@@ -467,6 +495,9 @@ impl Daemon {
     pub fn idle_secs(&self) -> u64 {
         self.last_used.lock().unwrap().elapsed().as_secs()
     }
+    pub fn cancel_warm(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
     pub fn running(&self) -> bool {
         self.child.lock().unwrap().is_some()
     }
@@ -478,62 +509,169 @@ impl Default for Daemon {
     }
 }
 
+/// True when a database dir holds main + daily signatures (cvd/cld).
+pub fn db_present(dir: &Path) -> bool {
+    let has = |stem: &str| ["cvd", "cld"].iter().any(|e| dir.join(format!("{stem}.{e}")).exists());
+    has("main") && has("daily")
+}
+
+/// Locate a usable database: managed dir first, then beside clamd
+/// (zip layouts nest clamav-<ver>/database), then any nested
+/// database/ under the managed dir.
+fn find_db_dir(data_dir: &Path, clamd: &Path) -> Option<PathBuf> {
+    if db_present(&db_dir(data_dir)) { return Some(db_dir(data_dir)); }
+    if let Some(parent) = clamd.parent() {
+        let cand = parent.join("database");
+        if db_present(&cand) { return Some(cand); }
+    }
+    if let Ok(entries) = fs::read_dir(managed_dir(data_dir)) {
+        for e in entries.flatten() {
+            let cand = e.path().join("database");
+            if cand.is_dir() && db_present(&cand) { return Some(cand); }
+        }
+    }
+    None
+}
+
+/// Last n non-empty lines of a log text (pure, unit-tested).
+pub fn log_tail(text: &str, n: usize) -> String {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+fn engine_log_tail(data_dir: &Path) -> String {
+    let mut out = String::new();
+    for name in ["clamd.log", "freshclam.log"] {
+        if let Ok(text) = fs::read_to_string(managed_dir(data_dir).join(name)) {
+            let tail = log_tail(&text, 12);
+            if !tail.is_empty() { out.push_str(&format!("\n[{name}]\n{tail}")); }
+        }
+    }
+    out
+}
+
+/// Ensure clamd is up, starting it if needed. Progress stages:
+/// "starting" (spawn) -> "loading" (database parse, the slow part)
+/// -> "ready". Serialized via start_lock so a warm-up and a deep
+/// scan share one load. Cancellable via daemon.cancel_warm() unless
+/// `must_finish` (a real scan the user asked for).
+fn ensure_daemon(
+    data_dir: &Path,
+    daemon: &Daemon,
+    must_finish: bool,
+    progress: &mut dyn FnMut(&str),
+) -> io::Result<()> {
+    if clamd_ping() {
+        daemon.touch();
+        progress("ready");
+        return Ok(());
+    }
+    let _guard = daemon.start_lock.lock().unwrap();
+    if clamd_ping() {
+        daemon.touch();
+        progress("ready");
+        return Ok(());
+    }
+    if must_finish {
+        daemon.cancel.store(false, Ordering::Relaxed);
+    }
+    let clamd = find_exe(&managed_dir(data_dir), "clamd")
+        .or_else(detect_system)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "clamav engine not installed"))?;
+    // (Re)write the config so port/threads always match this build. A
+    // system install uses its own database directory when it has
+    // one; the managed copy uses the app-data database.
+    let managed = find_exe(&managed_dir(data_dir), "clamd").is_some();
+    // Missing database (freshclam never completed / update moved it)
+    // is repaired automatically instead of dead-ending the scan:
+    // run freshclam with progress, then re-check.
+    let db = match find_db_dir(data_dir, &clamd) {
+        Some(db) => db,
+        None if managed => {
+            progress("database");
+            let _ = write_configs(data_dir);
+            if let Err(e) = run_freshclam(data_dir) {
+                return Err(io::Error::other(format!(
+                    "database virus belum ada dan unduh otomatis gagal: {e}{}",
+                    engine_log_tail(data_dir)
+                )));
+            }
+            match find_db_dir(data_dir, &clamd) {
+                Some(db) => db,
+                None => return Err(io::Error::other(format!(
+                    "database virus masih kosong setelah freshclam.{}",
+                    engine_log_tail(data_dir)
+                ))),
+            }
+        }
+        None => db_dir(data_dir),
+    };
+    fs::create_dir_all(managed_dir(data_dir))?;
+    let conf = managed_dir(data_dir).join("clamd.conf");
+    fs::write(&conf, clamd_conf_with_db(data_dir, &db))?;
+    progress("starting");
+    let child = Command::new(&clamd)
+        .arg(format!("--config-file={}", conf.to_string_lossy()))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    *daemon.child.lock().unwrap() = Some(child);
+    progress("loading");
+    // Database load takes a while (~1.2 GB); wait up to 3 minutes.
+    let deadline = Instant::now() + Duration::from_secs(180);
+    loop {
+        if clamd_ping() {
+            break;
+        }
+        if !must_finish && daemon.cancel.load(Ordering::Relaxed) {
+            daemon.stop();
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "engine warm-up cancelled",
+            ));
+        }
+        if Instant::now() > deadline {
+            daemon.stop();
+            return Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "clamd did not become ready (database missing? run engine update)",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(400));
+    }
+    daemon.touch();
+    progress("ready");
+    Ok(())
+}
+
+/// Warm-start: begin the clamd database load in the background (Scan
+/// tab opened / Deep Scan hovered) so the click feels instant.
+/// Returns false when no engine is installed. Cancellable.
+pub fn warm_up(
+    data_dir: &Path,
+    daemon: &Daemon,
+    progress: &mut dyn FnMut(&str),
+) -> io::Result<bool> {
+    if find_exe(&managed_dir(data_dir), "clamd").is_none() && detect_system().is_none() {
+        return Ok(false);
+    }
+    daemon.cancel.store(false, Ordering::Relaxed);
+    ensure_daemon(data_dir, daemon, false, progress)?;
+    Ok(true)
+}
+
 /// Ensure clamd is up (starting it if needed) and scan a path.
-/// Returns hits; progress callback receives raw reply lines count.
+/// Directory targets use CONTSCAN so MaxThreads work in parallel.
 pub fn deep_scan(
     data_dir: &Path,
     daemon: &Daemon,
     target: &Path,
     progress: &mut dyn FnMut(&str),
 ) -> io::Result<Vec<ClamdHit>> {
-    let clamd = find_exe(&managed_dir(data_dir), "clamd")
-        .or_else(detect_system)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "clamav engine not installed"))?;
-
-    if !clamd_ping() {
-        // (Re)write the config so port always matches this build. A
-        // system install uses its own database directory when it has
-        // one; the managed copy uses the app-data database.
-        let managed = find_exe(&managed_dir(data_dir), "clamd").is_some();
-        let system_db = clamd.parent().map(|d| d.join("database")).filter(|d| {
-            ["daily.cvd", "daily.cld", "main.cvd", "main.cld"]
-                .iter()
-                .any(|f| d.join(f).exists())
-        });
-        let db = if managed {
-            db_dir(data_dir)
-        } else {
-            system_db.unwrap_or_else(|| db_dir(data_dir))
-        };
-        fs::create_dir_all(managed_dir(data_dir))?;
-        let conf = managed_dir(data_dir).join("clamd.conf");
-        fs::write(&conf, clamd_conf_with_db(data_dir, &db))?;
-        progress("starting");
-        let child = Command::new(&clamd)
-            .arg(format!("--config-file={}", conf.to_string_lossy()))
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        *daemon.child.lock().unwrap() = Some(child);
-        // Database load takes a while (~1.2 GB); wait up to 3 minutes.
-        let deadline = Instant::now() + Duration::from_secs(180);
-        loop {
-            if clamd_ping() {
-                break;
-            }
-            if Instant::now() > deadline {
-                daemon.stop();
-                return Err(io::Error::new(
-                    io::ErrorKind::TimedOut,
-                    "clamd did not become ready (database missing? run engine update)",
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(500));
-        }
-    }
-    daemon.touch();
+    ensure_daemon(data_dir, daemon, true, progress)?;
     progress("scanning");
-    let reply = clamd_command(&format!("SCAN {}", target.to_string_lossy()))?;
+    let verb = if target.is_dir() { "CONTSCAN" } else { "SCAN" };
+    let reply = clamd_command(&format!("{verb} {}", target.to_string_lossy()))?;
     daemon.touch();
     if reply.contains("ERROR") && parse_clamd_reply(&reply).is_empty() {
         return Err(io::Error::other(
@@ -552,6 +690,9 @@ mod tests {
         let dir = Path::new("C:/Users/test/AppData/Roaming/JagaPC");
         let clamd = clamd_conf(dir);
         assert!(clamd.contains("ConcurrentDatabaseReload no"));
+        assert!(clamd.contains("Bytecode yes"));
+        assert!(clamd.contains("ScanArchive yes"));
+        assert!(clamd.contains("MaxThreads "));
         assert!(clamd.contains(&format!("TCPSocket {CLAMD_PORT}")));
         assert!(clamd.contains("TCPAddr 127.0.0.1"));
         assert!(clamd.contains("DatabaseDirectory C:/Users/test/AppData/Roaming/JagaPC/clamav/database"));

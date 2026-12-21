@@ -941,7 +941,32 @@ fn engine_remove(
     Ok(state.engine_status())
 }
 
-/// Deep scan with the ClamAV engine (on-demand clamd, warm 5 min).
+/// Warm-start the engine in the background (Scan tab opened / Deep
+/// Scan hovered) so the database load overlaps the user deciding.
+/// No-op in light mode or when no engine is installed.
+#[tauri::command]
+async fn warm_engine(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<bool, String> {
+    if state.persisted.lock().unwrap().settings.light_mode {
+        return Ok(false);
+    }
+    let state = state.inner().clone();
+    let dir = match state.data_path() { Some(d) => d, None => return Ok(false) };
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut progress = |stage: &str| { let _ = app.emit("engine-warm-stage", stage); };
+        engine::warm_up(&dir, &state.daemon, &mut progress)
+    }).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
+}
+
+/// Cancel an in-progress warm-up (user left the Scan tab). A deep
+/// scan already running is never cancelled by this.
+#[tauri::command]
+fn cancel_warm_engine(state: State<'_, Arc<AppState>>) {
+    if !state.scanning.load(Ordering::Relaxed) {
+        state.daemon.cancel_warm();
+    }
+}
+
+/// Deep scan with the ClamAV engine (on-demand clamd, keep-warm setting).
 /// Light mode forces hash-only: deep scan is refused with a clear error.
 #[tauri::command]
 async fn deep_scan(
@@ -1431,12 +1456,14 @@ fn spawn_pack_auto_check(app: AppHandle) {
     });
 }
 
-/// Stop clamd after 5 idle minutes, releasing its database RAM.
+/// Stop clamd after the keep-warm window (default 15 min), releasing
+/// its database RAM.
 fn spawn_daemon_reaper(app: AppHandle) {
     std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(30));
         let state = app.state::<Arc<AppState>>();
-        if state.daemon.running() && state.daemon.idle_secs() >= engine::WARM_SECS {
+        let warm_secs = (state.persisted.lock().unwrap().settings.keep_warm_minutes.max(1) as u64) * 60;
+        if state.daemon.running() && state.daemon.idle_secs() >= warm_secs {
             state.daemon.stop();
         }
     });
@@ -1544,6 +1571,8 @@ pub fn run() {
             engine_update_db,
             engine_remove,
             deep_scan,
+            warm_engine,
+            cancel_warm_engine,
             dismiss_download_alert,
             check_app_update,
             install_app_update,
