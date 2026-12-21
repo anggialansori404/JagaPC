@@ -155,7 +155,8 @@
     "error": "Gagal: {message}",
     "auditLegend": "Catatan Terakhir",
     "auditEmpty": "Belum ada catatan.",
-    "exportDone": "Catatan diekspor ke {path}."
+    "exportDone": "Catatan diekspor ke {path}.",
+    "auditBroken": "Peringatan: catatan ini diubah di luar JagaPC (rantai integritas putus). Hati-hati mempercayai catatan di bawah."
   },
   "settings": {
     "title": "Pengaturan",

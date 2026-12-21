@@ -336,6 +336,41 @@ pub struct AuditEntry {
     pub ts_unix: u64,
     pub event: String,
     pub detail: serde_json::Value,
+    /// Hash of the previous entry (tamper-evident chain). Empty on
+    /// entries written before the chain existed (legacy).
+    #[serde(default)]
+    pub prev_hash: String,
+    /// SHA-256 over prev_hash + ts + event + detail. Empty = legacy.
+    #[serde(default)]
+    pub hash: String,
+    /// Computed on read, never stored: false when the chain breaks.
+    #[serde(skip_deserializing, default = "default_true")]
+    pub chain_ok: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+pub const AUDIT_GENESIS: &str = "jagapc-audit-genesis";
+
+fn audit_hash(prev: &str, ts: u64, event: &str, detail: &serde_json::Value) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(prev.as_bytes());
+    h.update(b"|");
+    h.update(ts.to_le_bytes());
+    h.update(b"|");
+    h.update(event.as_bytes());
+    h.update(b"|");
+    h.update(detail.to_string().as_bytes());
+    format!("{:x}", h.finalize())
+}
+
+/// Anchor hash for a legacy (pre-chain) entry, so the first chained
+/// entry still binds to the exact legacy history before it.
+fn legacy_anchor(e: &AuditEntry) -> String {
+    audit_hash("legacy", e.ts_unix, &e.event, &e.detail)
 }
 
 pub struct AuditLog {
@@ -348,10 +383,20 @@ impl AuditLog {
     }
 
     pub fn append(&self, event: &str, detail: serde_json::Value) {
+        let prev_hash = match self.read_all().last() {
+            None => AUDIT_GENESIS.to_string(),
+            Some(last) if !last.hash.is_empty() => last.hash.clone(),
+            Some(last) => legacy_anchor(last),
+        };
+        let ts_unix = now_unix();
+        let hash = audit_hash(&prev_hash, ts_unix, event, &detail);
         let entry = AuditEntry {
-            ts_unix: now_unix(),
+            ts_unix,
             event: event.to_string(),
             detail,
+            prev_hash,
+            hash,
+            chain_ok: true,
         };
         if let Some(parent) = self.path.parent() {
             let _ = fs::create_dir_all(parent);
@@ -368,13 +413,40 @@ impl AuditLog {
     }
 
     pub fn read_all(&self) -> Vec<AuditEntry> {
-        fs::read_to_string(&self.path)
+        let mut entries: Vec<AuditEntry> = fs::read_to_string(&self.path)
             .map(|raw| {
                 raw.lines()
                     .filter_map(|l| serde_json::from_str(l).ok())
                     .collect()
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // Verify the hash chain. Legacy entries (no hash) are
+        // accepted and anchored; a chained entry must point at the
+        // previous hash and recompute exactly, else it (and the
+        // trust in everything after it) is marked broken.
+        let mut expected = AUDIT_GENESIS.to_string();
+        let mut broken = false;
+        for e in &mut entries {
+            if e.hash.is_empty() {
+                e.chain_ok = !broken;
+                expected = legacy_anchor(e);
+                continue;
+            }
+            let ok = !broken
+                && e.prev_hash == expected
+                && e.hash == audit_hash(&e.prev_hash, e.ts_unix, &e.event, &e.detail);
+            e.chain_ok = ok;
+            if !ok {
+                broken = true;
+            }
+            expected = e.hash.clone();
+        }
+        entries
+    }
+
+    /// True when every chained entry verifies (legacy entries pass).
+    pub fn chain_intact(&self) -> bool {
+        self.read_all().iter().all(|e| e.chain_ok)
     }
 
     /// Newest first, at most `limit`.
@@ -387,13 +459,15 @@ impl AuditLog {
 
     pub fn export_csv(&self, dest: &Path) -> io::Result<usize> {
         let entries = self.read_all();
-        let mut out = String::from("timestamp_utc,event,detail\n");
+        let mut out = String::from("timestamp_utc,event,detail,entry_hash,chain_ok\n");
         for e in &entries {
             out.push_str(&format!(
-                "{},{},{}\n",
+                "{},{},{},{},{}\n",
                 format_utc(e.ts_unix),
                 csv_escape(&e.event),
-                csv_escape(&e.detail.to_string())
+                csv_escape(&e.detail.to_string()),
+                e.hash,
+                e.chain_ok
             ));
         }
         if let Some(parent) = dest.parent() {
@@ -619,12 +693,52 @@ mod tests {
         let dest = base.join("export.csv");
         assert_eq!(log.export_csv(&dest).unwrap(), 2);
         let csv = fs::read_to_string(&dest).unwrap();
-        assert!(csv.starts_with("timestamp_utc,event,detail\n"));
+        assert!(csv.starts_with("timestamp_utc,event,detail,entry_hash,chain_ok\n"));
         assert!(csv.contains("scan_finished"));
         // Embedded quotes/commas are CSV-escaped.
         assert!(csv.contains("\"\"name\"\""));
         assert_eq!(format_utc(0), "1970-01-01 00:00:00");
         assert_eq!(format_utc(1_700_000_000), "2023-11-14 22:13:20");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn audit_chain_detects_tamper_and_migrates_legacy() {
+        let base = temp_dir("chain");
+        let path = base.join("audit.jsonl");
+        // Legacy pre-chain log.
+        fs::write(&path, "{\"ts_unix\":1,\"event\":\"old\",\"detail\":{}}\n").unwrap();
+        let log = AuditLog::open(path.clone());
+        log.append("scan_finished", serde_json::json!({"danger": 0}));
+        log.append("quarantine", serde_json::json!({"name": "x.lnk"}));
+        assert!(log.chain_intact());
+        let entries = log.read_all();
+        assert_eq!(entries.len(), 3);
+        assert!(entries[0].hash.is_empty(), "legacy stays legacy");
+        assert_eq!(entries[2].prev_hash, entries[1].hash);
+
+        // Tamper with a chained entry's detail: chain must break.
+        let raw = fs::read_to_string(&path).unwrap();
+        fs::write(&path, raw.replace("x.lnk", "y.lnk")).unwrap();
+        assert!(!log.chain_intact());
+        assert!(!log.read_all()[2].chain_ok);
+
+        // Deleting a middle entry also breaks the chain.
+        let log2 = AuditLog::open(base.join("audit2.jsonl"));
+        log2.append("a", serde_json::json!({}));
+        log2.append("b", serde_json::json!({}));
+        log2.append("c", serde_json::json!({}));
+        let lines: Vec<String> = fs::read_to_string(base.join("audit2.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|l| l.to_string())
+            .collect();
+        fs::write(
+            base.join("audit2.jsonl"),
+            format!("{}\n{}\n", lines[0], lines[2]),
+        )
+        .unwrap();
+        assert!(!log2.chain_intact());
         let _ = fs::remove_dir_all(&base);
     }
 }

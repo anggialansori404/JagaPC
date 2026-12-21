@@ -37,7 +37,7 @@ interface ScanReport {
 }
 interface CleanReport { dry_run: boolean; unhidden: number; quarantined: number; skipped: number; changes: unknown[] }
 interface QuarantineItem { id: string; original_path: string; name: string; size: number; sha256: string; verdict: string; rule_id: string; reason_code: string; quarantined_at_unix: number; source_scan: string; vault_file: string }
-interface AuditEntry { ts_unix: number; event: string; detail: Record<string, unknown> }
+interface AuditEntry { ts_unix: number; event: string; detail: Record<string, unknown>; chain_ok?: boolean }
 interface TrustEntry { sha256: string; name: string; path: string; trusted_at_unix: number }
 interface Settings {
   usb_protection: boolean; usb_mode: UsbMode; download_protection: boolean;
@@ -1114,6 +1114,8 @@ export default function App() {
                     </tr>))}
                 </tbody></table></div>}
           <fieldset><legend>{t.quarantine.auditLegend}</legend>
+            {audit.some((e) => e.chain_ok === false) && (
+              <div className="alert warn"><span className="tx"><small>{t.quarantine.auditBroken}</small></span></div>)}
             {audit.length === 0
               ? <div className="chk"><span className="tx"><small>{t.quarantine.auditEmpty}</small></span></div>
               : audit.map((e, i) => (

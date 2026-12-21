@@ -155,7 +155,8 @@
     "error": "Failed: {message}",
     "auditLegend": "Recent Log",
     "auditEmpty": "No log entries yet.",
-    "exportDone": "Log exported to {path}."
+    "exportDone": "Log exported to {path}.",
+    "auditBroken": "Warning: this log has been modified outside JagaPC (integrity chain broken). Treat entries below with suspicion."
   },
   "settings": {
     "title": "Settings",
