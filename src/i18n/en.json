@@ -309,7 +309,9 @@
     "clamavFound": "Detected by the ClamAV engine",
     "autostartScript": "Script that runs automatically when Windows starts — check it, is it yours?",
     "signatureBroken": "Caution: this program's publisher signature is broken — the file may have been tampered with",
-    "ownInstaller": "Caution: this is JagaPC's own installer, not publisher-signed yet"
+    "ownInstaller": "Caution: this is JagaPC's own installer, not publisher-signed yet",
+    "yaraDanger": "Virus pattern detected (YARA rule)",
+    "yaraCaution": "Suspicious pattern detected (YARA rule) — caution"
   },
   "warnReason": {
     "neverScanned": "Never scanned yet",
@@ -418,6 +420,7 @@
     "stack": "Tauri, Rust, and React — the foundation of this desktop app (MIT/Apache-2.0).",
     "own": "JagaPC's own signatures for Indonesia-specific threats, such as the flash-drive shortcut worm.",
     "visit": "Visit official site",
-    "note": "Names and trademarks above belong to their owners. JagaPC is not affiliated with Cisco, Sanesecurity, or abuse.ch."
+    "note": "Names and trademarks above belong to their owners. JagaPC is not affiliated with Cisco, Sanesecurity, or abuse.ch.",
+    "yara": "YARA (by VirusTotal/Google) — pattern-matching engine; JagaPC starter rules are original, written for Indonesian USB/download threats."
   }
 }

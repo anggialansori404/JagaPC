@@ -1282,6 +1282,7 @@ export default function App() {
                     [t.credits.clamav, "https://www.clamav.net"],
                     [t.credits.sanesecurity, "https://sanesecurity.com"],
                     [t.credits.malwarebazaar, "https://bazaar.abuse.ch"],
+                    [t.credits.yara, "https://virustotal.github.io/yara/"],
                     [t.credits.stack, "https://tauri.app"],
                   ] as Array<[string, string]>).map(([text, url]) => (
                     <div className="chk" key={url}>

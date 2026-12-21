@@ -17,6 +17,7 @@ mod trust;
 mod updater;
 mod usb;
 mod watcher;
+mod yara_scan;
 
 use quarantine::{AuditEntry, AuditLog, QuarantineItem, RestoreOutcome, Vault};
 use scanner::{CleanReport, CombinedHashes, Finding, Progress, ScanReport, Verdict};
@@ -1494,6 +1495,7 @@ const ALLOWED_URL_PREFIXES: &[&str] = &[
     "https://sanesecurity.com",
     "https://bazaar.abuse.ch",
     "https://tauri.app",
+    "https://virustotal.github.io/yara",
 ];
 
 fn url_allowed(url: &str) -> bool {

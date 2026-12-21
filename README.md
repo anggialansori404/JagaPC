@@ -109,6 +109,9 @@ teknologi berikut bukan buatan kami:
   tambahan untuk phishing, scam, dan malware.
 - **[MalwareBazaar](https://bazaar.abuse.ch)** oleh
   [abuse.ch](https://abuse.ch) — hash sampel malware paling baru.
+- **[YARA](https://virustotal.github.io/yara/)** (VirusTotal/Google,
+  BSD-3-Clause) — mesin pencocokan pola; aturan awal di
+  `signatures/yara/` ditulis sendiri untuk ancaman Indonesia.
 - **[Tauri](https://tauri.app)**, **[Rust](https://www.rust-lang.org)**,
   dan **[React](https://react.dev)** — fondasi aplikasi desktop ini
   (MIT/Apache-2.0).

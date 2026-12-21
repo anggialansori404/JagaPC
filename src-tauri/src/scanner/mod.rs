@@ -777,6 +777,55 @@ fn evaluate_dir(
                 flagged = true;
             }
 
+            // YARA pattern layer: catches variants whose hash
+            // changed. Danger always flags; caution is suppressed
+            // for valid-publisher programs (debuggers etc.).
+            if !flagged
+                && e.size <= crate::yara_scan::YARA_MAX_BYTES
+                && (EXEC_EXTS.contains(&ext.as_str())
+                    || SCRIPT_EXTS.contains(&ext.as_str())
+                    || ["dll", "lnk", "inf", "hta"].contains(&ext.as_str()))
+            {
+                for hit in crate::yara_scan::scan_file(&e.path, e.size) {
+                    if !hit.danger
+                        && matches!(
+                            publisher.check(&e.path, sha.as_deref()),
+                            PublisherVerdict::Valid { .. }
+                        )
+                    {
+                        continue;
+                    }
+                    let mut f = make_finding(
+                        e,
+                        if hit.danger {
+                            Verdict::Berbahaya
+                        } else {
+                            Verdict::HatiHati
+                        },
+                        "yara_rule",
+                        if hit.danger {
+                            "reason.yaraDanger"
+                        } else {
+                            "reason.yaraCaution"
+                        },
+                        if hit.danger {
+                            Action::QuarantineLater
+                        } else {
+                            Action::Review
+                        },
+                        sha.clone(),
+                    );
+                    f.detector = "yara".into();
+                    f.detail = Some(if hit.description.is_empty() {
+                        hit.rule.clone()
+                    } else {
+                        format!("{} — {}", hit.rule, hit.description)
+                    });
+                    out.push(f);
+                    flagged = true;
+                }
+            }
+
             // Unknown Windows-runnable file: honest "belum dikenal".
             // Archives/images/APKs never get this row (see
             // UNKNOWN_CAUTION_EXTS) — hash pack + engine still check

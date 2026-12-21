@@ -309,7 +309,9 @@
     "clamavFound": "Terdeteksi mesin ClamAV",
     "autostartScript": "Script jalan otomatis saat Windows nyala — periksa, ini punyamu?",
     "signatureBroken": "Hati-hati: tanda tangan penerbit program ini rusak — file mungkin sudah diubah",
-    "ownInstaller": "Hati-hati: ini installer JagaPC sendiri, belum bertanda tangan penerbit"
+    "ownInstaller": "Hati-hati: ini installer JagaPC sendiri, belum bertanda tangan penerbit",
+    "yaraDanger": "Pola virus terdeteksi (aturan YARA)",
+    "yaraCaution": "Pola mencurigakan terdeteksi (aturan YARA) — hati-hati"
   },
   "warnReason": {
     "neverScanned": "Belum pernah scan",
@@ -418,6 +420,7 @@
     "stack": "Tauri, Rust, dan React — fondasi aplikasi desktop ini (MIT/Apache-2.0).",
     "own": "Tanda tangan JagaPC sendiri untuk ancaman khas Indonesia, misalnya virus shortcut flashdisk.",
     "visit": "Kunjungi situs resmi",
-    "note": "Nama dan merek di atas milik pemiliknya masing-masing. JagaPC tidak berafiliasi dengan Cisco, Sanesecurity, maupun abuse.ch."
+    "note": "Nama dan merek di atas milik pemiliknya masing-masing. JagaPC tidak berafiliasi dengan Cisco, Sanesecurity, maupun abuse.ch.",
+    "yara": "YARA (oleh VirusTotal/Google) — mesin pencocokan pola; aturan awal JagaPC ditulis sendiri untuk ancaman flashdisk/unduhan Indonesia."
   }
 }
