@@ -7,9 +7,13 @@ utama. Pekerjaan Smadav, arsitektur modern.
 *Second-layer antivirus for Indonesian PCs: USB + download protection,
 Windows Defender stays the main antivirus.*
 
-![JagaPC](mockups/icon/jagapc-icon-b-192.png)
+![JagaPC](mockups/icon/jagapc-shield-j-192.png)
 
-<!-- Screenshot: menyusul dari build debug terbaru (Beranda klasik). -->
+| Beranda | Scan |
+|---|---|
+| ![Beranda JagaPC](docs/screenshots/home.png) | ![Scan JagaPC](docs/screenshots/scan.png) |
+| **Karantina** | **Pengaturan** |
+| ![Karantina JagaPC](docs/screenshots/quarantine.png) | ![Pengaturan JagaPC](docs/screenshots/settings.png) |
 
 ## Kenapa JagaPC
 
