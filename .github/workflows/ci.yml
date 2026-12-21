@@ -78,16 +78,16 @@ jobs:
           $base = (Get-Content package.json | ConvertFrom-Json).version
           $version = "$base-debug.${{ github.run_number }}"
           "DEBUG_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
-          python -c "import json; [exec('d=json.load(open(p)); d.__setitem__(\"version\", \"$version\"); json.dump(d, open(p, \"w\"), indent=2)') for p in ['package.json', 'src-tauri/tauri.conf.json']]"
-          (Get-Content src-tauri/Cargo.toml) -replace '^version = ".*"', "version = `"$version`"" | Set-Content src-tauri/Cargo.toml
+          python scripts/stamp_version.py $version
           Write-Host "debug version: $version"
       - name: Updater signing key (secret, else ephemeral dev key)
         shell: pwsh
         run: |
           if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
             Write-Host "::warning::TAURI_SIGNING_PRIVATE_KEY secret not set; signing with an ephemeral dev key. OTA verification will fail until Sir adds the secret."
-            npx tauri signer generate --ci -p "" -w "$env:RUNNER_TEMP/ephemeral.key" -f
+            npx tauri signer generate --ci -p ephemeral -w "$env:RUNNER_TEMP/ephemeral.key" -f
             "TAURI_SIGNING_PRIVATE_KEY=$env:RUNNER_TEMP/ephemeral.key" | Out-File -FilePath $env:GITHUB_ENV -Append
+            "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=ephemeral" | Out-File -FilePath $env:GITHUB_ENV -Append
             "EPHEMERAL_SIGNING=1" | Out-File -FilePath $env:GITHUB_ENV -Append
           }
       - name: Build Tauri app (NSIS, debug channel)
