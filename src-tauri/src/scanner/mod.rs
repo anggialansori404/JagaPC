@@ -537,6 +537,7 @@ fn make_finding(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn evaluate_dir(
     entries: &[Entry],
     scan_root: &Path,

@@ -65,7 +65,8 @@ impl ScanCache {
 impl CleanCache for ScanCache {
     fn clean_sha(&self, path: &Path, size: u64, mtime: Option<i64>) -> Option<String> {
         let store = self.store.lock().ok()?;
-        let e = store.entries.get(&path.to_string_lossy().into_owned())?;
+        let key = path.to_string_lossy();
+        let e = store.entries.get(key.as_ref())?;
         if e.size == size && e.mtime == mtime {
             Some(e.sha256.clone())
         } else {
