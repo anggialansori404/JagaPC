@@ -1616,7 +1616,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod launch_tests {
-    use super::start_hidden;
+    use super::{mangcopy_detected_in, start_hidden};
 
     fn args(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -1633,11 +1633,11 @@ mod launch_tests {
     fn mangcopy_detection() {
         let base = std::env::temp_dir().join(format!("jagapc-mc-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        assert!(!mangcopy_detected_in(&[base.clone()]));
+        assert!(!mangcopy_detected_in(std::slice::from_ref(&base)));
         std::fs::create_dir_all(base.join("MangCopy")).unwrap();
-        assert!(!mangcopy_detected_in(&[base.clone()]));
+        assert!(!mangcopy_detected_in(std::slice::from_ref(&base)));
         std::fs::write(base.join("MangCopy").join("MangCopy.exe"), b"x").unwrap();
-        assert!(mangcopy_detected_in(&[base.clone()]));
+        assert!(mangcopy_detected_in(std::slice::from_ref(&base)));
         let _ = std::fs::remove_dir_all(&base);
     }
 
