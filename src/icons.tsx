@@ -21,3 +21,27 @@ const P: Record<string, JSX.Element> = {
 export const BtnIcon = ({ name }: { name: string }) => (
   <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">{P[name]}</svg>
 );
+
+// Locked shield-J identity (21 Dec 2026, supersedes icon B): slab J
+// centered x8.3-15.7 on shield axis, no cyan dot. Shield color =
+// status (app icon stays green; tray/header follow state).
+const SHIELD: Record<string, [string, string]> = {
+  ok: ["#0a7d4f", "#065f3c"], warn: ["#b45309", "#92400e"],
+  bad: ["#b91c1c", "#7f1d1d"], scan: ["#0e7490", "#155e75"],
+};
+export const ShieldJ = ({ state = "ok", size = 36 }: { state?: string; size?: number }) => {
+  const [base, dark] = SHIELD[state] ?? SHIELD.ok;
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 1.6 L20.4 4.8 V12 C20.4 17.4 16.7 21 12 22.4 C7.3 21 3.6 17.4 3.6 12 V4.8 Z" fill={base} />
+      <path d="M12 1.6 L20.4 4.8 V12 C20.4 17.4 16.7 21 12 22.4 L12 1.6 Z" fill={dark} opacity=".5" />
+      <path d="M12 3.4 L18.6 5.9 V11.8 C18.6 16.2 15.7 19.2 12 20.4 C8.3 19.2 5.4 16.2 5.4 11.8 V5.9 Z" fill="none" stroke="#a7f3d0" strokeWidth=".6" opacity=".7" />
+      <g fill="#fff">
+        <rect x="8.3" y="6" width="7.4" height="1.5" />
+        <rect x="12.9" y="6" width="2.4" height="7.4" />
+        <path d="M15.3 13.4 a3.5 3.5 0 0 1 -7 0 v-1.1 h2.4 v1.1 a1.1 1.1 0 0 0 2.2 0 Z" />
+        <rect x="7.5" y="11.15" width="3.6" height="1.5" />
+      </g>
+    </svg>
+  );
+};

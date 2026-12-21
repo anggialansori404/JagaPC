@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { exit } from "@tauri-apps/plugin-process";
 import { LanguagePref, loadPref, messages, resolveLocale, savePref } from "./i18n";
-import { BtnIcon, LampIcon } from "./icons";
+import { BtnIcon, LampIcon, ShieldJ } from "./icons";
 import changelogMd from "./changelog.generated.md?raw";
 
 type Tab = "home" | "scan" | "quarantine" | "settings";
@@ -749,7 +749,7 @@ export default function App() {
         ))}
       </div>
       <div className={`head ${state === "ok" ? "" : state}`}>
-        <div className="plate">J<span className="gem" style={{ background: DOT[state] }} /></div>
+        <div className="plate"><ShieldJ state={state} size={38} /></div>
         <div><h2>{t.app.name}</h2><p>{t.app.tagline}</p></div>
         <div className="lamp">
           <div className="ic"><LampIcon state={state} /></div>
@@ -1214,8 +1214,7 @@ export default function App() {
                 </div>)}
               {modal === "about" && (
                 <div className="aboutbox">
-                  <div className="plate" style={{ width: 64, height: 64, fontSize: 38, margin: "4px auto 10px" }}>
-                    J<span className="gem" style={{ background: "#5EEAD4" }} /></div>
+                  <div className="plate" style={{ width: 64, height: 64, margin: "4px auto 10px" }}><ShieldJ size={56} /></div>
                   <h1 style={{ textAlign: "center" }}>{t.app.name}</h1>
                   <p className="sub" style={{ textAlign: "center" }}>{fmt(t.about.version, {
                     version: appState?.app_version ?? "",

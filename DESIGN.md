@@ -25,10 +25,15 @@ elements only, one primary action per screen, plain Indonesian labels.
 - Type: Plus Jakarta Sans direction; big bold headlines, tight tracking.
 - No gradients, no glassmorphism, no emoji icons.
 
-## App icon: B "Huruf J Penjaga" (chosen over A shield-scan, C wave shield)
-White J monogram + mint dot (the watching eye) on navy squircle.
-Assets in `mockups/icon/`: `jagapc-icon-b.svg` master,
-PNG 1024 / 512 / 192 / 48. Verified clean at 512, readable at 48.
+## App icon: Perisai J / shield-J (LOCKED 21 Dec 2026, supersedes icon B)
+Green bevel shield (#0a7d4f, right half #065f3c 50%, inner stroke
+#a7f3d0) with white slab-serif J, letter box x8.3–15.7 centered on
+shield axis x=12, NO cyan dot. One identity: app icon (always green),
+installer, header/About plate, tray. Tray shield color = status:
+ok green #0a7d4f, warn amber #b45309, bad red #b91c1c, scan cyan
+#0e7490, same J. Master `mockups/icon/jagapc-shield-j.svg`, generator
+`scripts/gen_icons.py`, PNG 1024/512/192/48 verified readable at 16.
+Icon B ("Huruf J Penjaga", navy squircle + mint dot) retired.
 
 ## Nav icons (one line family)
 Grid 24px, stroke 1.9px, round caps, no fills except quarantine keyhole dot.
