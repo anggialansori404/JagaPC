@@ -1456,31 +1456,6 @@ fn start_hidden(args: &[String]) -> bool {
         && scan_path_arg(args).is_none()
 }
 
-#[cfg(test)]
-mod launch_tests {
-    use super::start_hidden;
-
-    fn args(v: &[&str]) -> Vec<String> {
-        v.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn autostart_hidden_manual_shown() {
-        assert!(start_hidden(&args(&["JagaPC.exe", "--hidden"])));
-        assert!(start_hidden(&args(&["JagaPC.exe", "--tray"])));
-        assert!(!start_hidden(&args(&["JagaPC.exe"])));
-    }
-
-    #[test]
-    fn context_menu_scan_always_shows() {
-        assert!(!start_hidden(&args(&[
-            "JagaPC.exe",
-            "--hidden",
-            "--scan-path",
-            "E:\\"
-        ])));
-    }
-}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -1614,4 +1589,30 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running JagaPC");
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::start_hidden;
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn autostart_hidden_manual_shown() {
+        assert!(start_hidden(&args(&["JagaPC.exe", "--hidden"])));
+        assert!(start_hidden(&args(&["JagaPC.exe", "--tray"])));
+        assert!(!start_hidden(&args(&["JagaPC.exe"])));
+    }
+
+    #[test]
+    fn context_menu_scan_always_shows() {
+        assert!(!start_hidden(&args(&[
+            "JagaPC.exe",
+            "--hidden",
+            "--scan-path",
+            "E:\\"
+        ])));
+    }
 }
