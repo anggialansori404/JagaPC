@@ -493,9 +493,10 @@ export default function App() {
       if (e.message === "database") return t.protection.engineStageDatabase;
       return t.protection.engineStageDownload;
     }
+    if (!e.version) return t.protection.engineReady;
     return e.source === "system"
-      ? fmt(t.protection.engineSystem, { version: e.version ?? "" })
-      : fmt(t.protection.engineReadyVersion, { version: e.version ?? "" });
+      ? fmt(t.protection.engineSystem, { version: e.version })
+      : fmt(t.protection.engineReadyVersion, { version: e.version });
   };
   const pack = appState?.pack;
   const databaseStatus = !pack?.installed
@@ -504,7 +505,9 @@ export default function App() {
       ? fmt(t.statusbar.databasePack, { version: pack.version ?? "", count: pack.total })
       : fmt(t.statusbar.databaseUnsigned, { version: pack.version ?? "" });
   const engineStatusText = appState?.engine.state === "ready"
-    ? fmt(t.statusbar.engineReady, { version: appState.engine.version ?? "" })
+    ? (appState.engine.version
+      ? fmt(t.statusbar.engineReady, { version: appState.engine.version })
+      : t.statusbar.engineReadyNoVersion)
     : appState?.engine.state === "downloading"
       ? fmt(t.statusbar.engineDownloading, { percent: appState.engine.downloading_percent ?? 0, speed: fmtSpeed(appState.engine.downloading_speed_kbps), eta: fmtEta(appState.engine.downloading_eta_secs) })
       : t.statusbar.engine;
@@ -1183,7 +1186,9 @@ export default function App() {
                   <div className="chk"><span className="tx"><small>{fmt(t.about.database, {
                     version: pack?.installed ? `${pack.version ?? ""} · ${pack.total}` : "—" })}</small></span></div>
                   <div className="chk"><span className="tx"><small>{appState?.engine.state === "ready"
-                    ? fmt(t.about.engine, { version: appState.engine.version ?? "" })
+                    ? (appState.engine.version
+                      ? fmt(t.about.engine, { version: appState.engine.version })
+                      : t.about.engineReady)
                     : t.about.engineMissing}</small></span></div>
                   <p className="sub" style={{ textAlign: "center", marginTop: 12 }}>{t.about.copyright}</p>
                   <div className="actions" style={{ justifyContent: "center" }}>

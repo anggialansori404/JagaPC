@@ -209,6 +209,7 @@
     "databasePack": "Database: {version} · {count} signatures",
     "databaseUnsigned": "Database: {version} · unsigned pack",
     "engineReady": "ClamAV engine: ready · {version}",
+    "engineReadyNoVersion": "ClamAV engine: ready",
     "engineDownloading": "ClamAV engine: downloading {percent}% · {speed} · {eta} left"
   },
   "todo": {
@@ -383,6 +384,7 @@
     "version": "Version {version} · {channel} channel",
     "database": "Virus database: {version}",
     "engine": "ClamAV engine: {version}",
+    "engineReady": "ClamAV engine: ready",
     "engineMissing": "ClamAV engine: not installed",
     "secondLayer": "Second-layer antivirus for USB and downloads. Windows Defender stays the primary antivirus.",
     "copyright": "© 2026 Anggi Al Ansori · JagaPC",

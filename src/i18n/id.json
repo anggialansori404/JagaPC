@@ -209,6 +209,7 @@
     "databasePack": "Database: {version} · {count} tanda tangan",
     "databaseUnsigned": "Database: {version} · paket belum ditandatangani",
     "engineReady": "Mesin ClamAV: siap · {version}",
+    "engineReadyNoVersion": "Mesin ClamAV: siap",
     "engineDownloading": "Mesin ClamAV: mengunduh {percent}% · {speed} · sisa {eta}"
   },
   "todo": {
@@ -383,6 +384,7 @@
     "version": "Versi {version} · kanal {channel}",
     "database": "Database virus: {version}",
     "engine": "Mesin ClamAV: {version}",
+    "engineReady": "Mesin ClamAV: siap",
     "engineMissing": "Mesin ClamAV: belum terpasang",
     "secondLayer": "Antivirus lapisan kedua untuk USB dan unduhan. Windows Defender tetap antivirus utama.",
     "copyright": "© 2026 Anggi Al Ansori · JagaPC",

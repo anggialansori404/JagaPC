@@ -113,13 +113,44 @@ pub fn detect_system() -> Option<PathBuf> {
     None
 }
 
+/// Parse a ClamAV version banner. Real formats:
+/// "ClamAV 1.4.3/28218/Mon Dec 21 09:41:00 2026" (clamscan --version)
+/// "ClamAV 1.4.3" (clamd -V). Anything else -> None.
+pub fn parse_engine_version(text: &str) -> Option<String> {
+    let mut tokens = text.split_whitespace();
+    while let Some(tok) = tokens.next() {
+        if tok.eq_ignore_ascii_case("clamav") {
+            let v = tokens.next()?.split('/').next()?;
+            if v.chars().next().is_some_and(|c| c.is_ascii_digit())
+                && v.chars().all(|c| c.is_ascii_digit() || c == '.')
+            {
+                return Some(v.to_string());
+            }
+            return None;
+        }
+    }
+    None
+}
+
+fn probe_version(exe: &Path, arg: &str) -> Option<String> {
+    let out = Command::new(exe).arg(arg).output().ok()?;
+    // clamd prints its banner/usage to stderr on some builds; check both.
+    parse_engine_version(&String::from_utf8_lossy(&out.stdout))
+        .or_else(|| parse_engine_version(&String::from_utf8_lossy(&out.stderr)))
+}
+
 pub fn engine_version(clamd: &Path) -> Option<String> {
-    let out = Command::new(clamd).arg("--version").output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    // "ClamAV 1.4.3/28217/Mon Dec 21 ..." -> "1.4.3"
-    text.split_whitespace().nth(1).map(|v| {
-        v.split('/').next().unwrap_or(v).to_string()
-    })
+    // clamscan --version is the reliable banner; clamd --version is not
+    // accepted by every build (usage error, empty stdout -> blank UI).
+    if let Some(dir) = clamd.parent() {
+        let clamscan = dir.join(exe_name("clamscan"));
+        if clamscan.exists() {
+            if let Some(v) = probe_version(&clamscan, "--version") {
+                return Some(v);
+            }
+        }
+    }
+    probe_version(clamd, "--version").or_else(|| probe_version(clamd, "-V"))
 }
 
 fn db_mtime(data_dir: &Path) -> Option<u64> {
@@ -496,6 +527,21 @@ mod tests {
         assert_eq!(hits[0].signature, "Win.Trojan.Agent-123");
         assert_eq!(hits[1].signature, "Doc.Dropper.Agent-9");
         assert!(parse_clamd_reply("E:\\a.txt: OK\n").is_empty());
+    }
+
+    #[test]
+    fn parse_engine_version_real_formats() {
+        assert_eq!(
+            parse_engine_version("ClamAV 1.4.3/28218/Mon Dec 21 09:41:00 2026"),
+            Some("1.4.3".into())
+        );
+        assert_eq!(parse_engine_version("ClamAV 1.4.3"), Some("1.4.3".into()));
+        assert_eq!(
+            parse_engine_version("clamd: unrecognized option '--version'\nUsage: clamd [options]"),
+            None
+        );
+        assert_eq!(parse_engine_version(""), None);
+        assert_eq!(parse_engine_version("ClamAV devel"), None);
     }
 
     #[test]
