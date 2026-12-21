@@ -22,7 +22,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-pub const CLAMAV_VERSION: &str = "1.4.3";
+/// Pinned engine version (latest stable; bump procedure in PLAN.md).
+pub const CLAMAV_VERSION: &str = "1.5.5";
 pub const CLAMD_PORT: u16 = 13310;
 pub const WARM_SECS: u64 = 300;
 
@@ -38,6 +39,10 @@ pub struct EngineStatus {
     pub downloading_speed_kbps: Option<u64>,
     pub downloading_eta_secs: Option<u64>,
     pub message: Option<String>,
+    /// Pinned latest version JagaPC would install.
+    pub latest_version: String,
+    /// Managed install older than the pin.
+    pub update_available: bool,
 }
 
 impl EngineStatus {
@@ -51,6 +56,8 @@ impl EngineStatus {
             downloading_speed_kbps: None,
             downloading_eta_secs: None,
             message: None,
+            latest_version: CLAMAV_VERSION.into(),
+            update_available: false,
         }
     }
 }
@@ -166,17 +173,37 @@ fn db_mtime(data_dir: &Path) -> Option<u64> {
         .map(|d| d.as_secs())
 }
 
+/// Numeric dotted-version compare: is `a` older than `b`?
+pub fn version_lt(a: &str, b: &str) -> bool {
+    let parse = |v: &str| -> Vec<u64> {
+        v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
+    };
+    let (a, b) = (parse(a), parse(b));
+    for i in 0..a.len().max(b.len()) {
+        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
+        if x != y {
+            return x < y;
+        }
+    }
+    false
+}
+
 pub fn status(data_dir: &Path) -> EngineStatus {
     if let Some(clamd) = find_exe(&managed_dir(data_dir), "clamd") {
+        let version = engine_version(&clamd);
         return EngineStatus {
             state: "ready".into(),
-            version: engine_version(&clamd),
+            update_available: version
+                .as_deref()
+                .is_some_and(|v| version_lt(v, CLAMAV_VERSION)),
+            version,
             source: Some("managed".into()),
             db_updated_unix: db_mtime(data_dir),
             downloading_percent: None,
             downloading_speed_kbps: None,
             downloading_eta_secs: None,
             message: None,
+            latest_version: CLAMAV_VERSION.into(),
         };
     }
     if let Some(clamd) = detect_system() {
@@ -184,6 +211,8 @@ pub fn status(data_dir: &Path) -> EngineStatus {
             state: "ready".into(),
             version: engine_version(&clamd),
             source: Some("system".into()),
+            latest_version: CLAMAV_VERSION.into(),
+            update_available: false,
             db_updated_unix: db_mtime(data_dir),
             downloading_percent: None,
             downloading_speed_kbps: None,
@@ -280,6 +309,14 @@ pub fn install(
         })?;
     }
 
+    // Engine update: keep the downloaded virus database. Snapshot it
+    // aside before unpacking over the old install, restore after.
+    let db_backup = dir.join("database-backup");
+    let had_db = db_dir(data_dir).exists();
+    if had_db {
+        let _ = fs::remove_dir_all(&db_backup);
+        let _ = fs::rename(db_dir(data_dir), &db_backup);
+    }
     progress("unpack", None);
     {
         let file = fs::File::open(&zip_path)?;
@@ -312,8 +349,13 @@ pub fn install(
         ));
     }
 
+    if had_db && db_backup.exists() {
+        let _ = fs::remove_dir_all(db_dir(data_dir));
+        let _ = fs::rename(&db_backup, db_dir(data_dir));
+    }
     write_configs(data_dir)?;
     progress("database", None);
+    // Existing database kept: freshclam only tops it up.
     run_freshclam(data_dir)?;
     Ok(status(data_dir))
 }
@@ -542,6 +584,14 @@ mod tests {
         );
         assert_eq!(parse_engine_version(""), None);
         assert_eq!(parse_engine_version("ClamAV devel"), None);
+    }
+
+    #[test]
+    fn version_compare() {
+        assert!(version_lt("1.4.3", "1.5.5"));
+        assert!(!version_lt("1.5.5", "1.5.5"));
+        assert!(!version_lt("1.5.10", "1.5.5"));
+        assert!(version_lt("1.5", "1.5.5"));
     }
 
     #[test]

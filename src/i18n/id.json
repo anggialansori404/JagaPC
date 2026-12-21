@@ -84,11 +84,12 @@
     "off": "MATI",
     "later": "TAHAP BERIKUTNYA",
     "engineDownloading": "Mengunduh mesin… {percent}% · {speed} · sisa {eta}",
-    "engineStageDownload": "Mengunduh paket ClamAV resmi (~50 MB)",
+    "engineStageDownload": "Mengunduh paket ClamAV resmi (~215 MB)",
     "engineStageUnpack": "Membuka paket mesin…",
     "engineStageDatabase": "Mengunduh database virus mesin (~110 MB), bisa beberapa menit",
     "engineReadyVersion": "Siap · versi {version} · mati saat santai, RAM bebas",
-    "engineSystem": "Terpasang di sistem · versi {version}"
+    "engineSystem": "Terpasang di sistem · versi {version}",
+    "engineUpdateAvailable": "versi baru {version} tersedia"
   },
   "actions": {
     "scanUsb": "Scan Flashdisk",
@@ -107,7 +108,8 @@
     "downloadEngine": "Unduh & Aktifkan",
     "deepScan": "Scan Lengkap",
     "removeEngine": "Hapus Mesin",
-    "updateEngineDb": "Update Database Mesin"
+    "updateEngineDb": "Update Database Mesin",
+    "updateEngine": "Update Mesin ke {version}"
   },
   "scan": {
     "progress": "68% · 1.284 dari 1.891 file · perkiraan 40 detik lagi",

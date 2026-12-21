@@ -819,6 +819,7 @@ async fn engine_install(
 ) -> Result<engine::EngineStatus, String> {
     let state = state.inner().clone();
     let dir = state.data_path().ok_or("app data dir not ready")?;
+    state.daemon.stop(); // update: don't overwrite a running clamd
     *state.engine_status.lock().unwrap() = Some(engine::EngineStatus {
         state: "downloading".into(),
         version: None,
@@ -828,6 +829,8 @@ async fn engine_install(
         downloading_speed_kbps: None,
         downloading_eta_secs: None,
         message: None,
+        latest_version: engine::CLAMAV_VERSION.into(),
+        update_available: false,
     });
     emit_state(&app);
     let app2 = app.clone();
@@ -843,6 +846,8 @@ async fn engine_install(
                 downloading_speed_kbps: p.map(|p| p.speed_bps / 1024),
                 downloading_eta_secs: p.and_then(|p| p.eta_secs),
                 message: Some(stage.to_string()),
+                latest_version: engine::CLAMAV_VERSION.into(),
+                update_available: false,
             });
             emit_state(&app2);
         };

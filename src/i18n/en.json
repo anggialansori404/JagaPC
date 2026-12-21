@@ -84,11 +84,12 @@
     "off": "OFF",
     "later": "COMING LATER",
     "engineDownloading": "Downloading engine… {percent}% · {speed} · {eta} left",
-    "engineStageDownload": "Downloading the official ClamAV package (~50 MB)",
+    "engineStageDownload": "Downloading the official ClamAV package (~215 MB)",
     "engineStageUnpack": "Unpacking the engine package…",
     "engineStageDatabase": "Downloading the engine virus database (~110 MB), may take a few minutes",
     "engineReadyVersion": "Ready · version {version} · off while idle, RAM free",
-    "engineSystem": "Installed on this system · version {version}"
+    "engineSystem": "Installed on this system · version {version}",
+    "engineUpdateAvailable": "new version {version} available"
   },
   "actions": {
     "scanUsb": "Scan Flash Drive",
@@ -107,7 +108,8 @@
     "downloadEngine": "Download & Enable",
     "deepScan": "Deep Scan",
     "removeEngine": "Remove Engine",
-    "updateEngineDb": "Update Engine Database"
+    "updateEngineDb": "Update Engine Database",
+    "updateEngine": "Update Engine to {version}"
   },
   "scan": {
     "progress": "68% · 1,284 of 1,891 files · about 40 seconds left",

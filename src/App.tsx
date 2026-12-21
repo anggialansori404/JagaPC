@@ -27,7 +27,7 @@ interface EngineStatus {
   state: string; version: string | null; source: string | null;
   db_updated_unix: number | null; downloading_percent: number | null;
   downloading_speed_kbps: number | null; downloading_eta_secs: number | null;
-  message: string | null;
+  message: string | null; latest_version: string; update_available: boolean;
 }
 interface ScanReport {
   root: string; cancelled: boolean; scanned_files: number; scanned_dirs: number;
@@ -504,9 +504,12 @@ export default function App() {
       return t.protection.engineStageDownload;
     }
     if (!e.version) return t.protection.engineReady;
-    return e.source === "system"
+    const base = e.source === "system"
       ? fmt(t.protection.engineSystem, { version: e.version })
       : fmt(t.protection.engineReadyVersion, { version: e.version });
+    return e.update_available
+      ? `${base} · ${fmt(t.protection.engineUpdateAvailable, { version: e.latest_version })}`
+      : base;
   };
   const pack = appState?.pack;
   const databaseStatus = !pack?.installed
@@ -1078,6 +1081,9 @@ export default function App() {
               <span className="st"><span className="actions">
                 {appState?.engine.state === "ready" ? (<>
                   {appState.engine.source === "managed" && (<>
+                    {appState.engine.update_available && (
+                      <button className="btn primary" onClick={() => void engineInstall()}>
+                        <BtnIcon name="db" />{fmt(t.actions.updateEngine, { version: appState.engine.latest_version })}</button>)}
                     <button className="btn" onClick={() => void engineUpdateDb()}>
                       <BtnIcon name="db" />{t.actions.updateEngineDb}</button>
                     <button className="btn" onClick={() => void engineRemove()}>
