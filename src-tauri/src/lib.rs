@@ -1,6 +1,8 @@
 // Scanner API surface is ahead of the UI wiring (Phase 3+ consume the
 // rest); dead-code lints would flag the not-yet-used parts.
 mod autostart;
+mod cli;
+mod contextmenu;
 mod download;
 mod engine;
 mod publisher;
@@ -30,6 +32,11 @@ use tauri::{
 };
 use usb::RemovableDrive;
 
+/// Headless scan CLI entry (main.rs `scan` subcommand).
+pub fn cli_run(args: &[String]) -> i32 {
+    cli::run(args)
+}
+
 struct AppState {
     persisted: Mutex<PersistedState>,
     config_path: Mutex<Option<PathBuf>>,
@@ -52,6 +59,8 @@ struct AppState {
     /// (path, sha256) already checked by the watcher: never rescan
     /// the same content at the same path twice.
     checked_downloads: Mutex<std::collections::HashSet<(String, String)>>,
+    /// Target from Explorer context menu (--scan-path), consumed by UI.
+    pending_scan: Mutex<Option<String>>,
 }
 
 impl AppState {
@@ -69,6 +78,7 @@ impl AppState {
             download_dir: Mutex::new(None),
             pending_downloads: Mutex::new(HashMap::new()),
             checked_downloads: Mutex::new(std::collections::HashSet::new()),
+            pending_scan: Mutex::new(None),
         }
     }
     fn save(&self) {
@@ -286,6 +296,7 @@ fn update_settings(
     if autostart_changed {
         let _ = autostart::set_autostart(settings.autostart);
     }
+    let _ = contextmenu::set_context_menu(settings.context_menu, &settings.language);
     state.persisted.lock().unwrap().settings = settings;
     state.save();
     emit_state(&app);
@@ -1398,6 +1409,11 @@ fn show_main(app: &AppHandle) {
 
 /// Open an allowlisted external URL in the system browser.
 #[tauri::command]
+fn take_pending_scan(state: State<'_, Arc<AppState>>) -> Option<String> {
+    state.pending_scan.lock().unwrap().take()
+}
+
+#[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     if !url.starts_with("https://github.com/anggialansori404/JagaPC") {
         return Err("url not allowed".into());
@@ -1418,6 +1434,12 @@ fn open_url(url: String) -> Result<(), String> {
         std::process::Command::new("xdg-open").arg(&url).spawn().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+fn scan_path_arg(args: &[String]) -> Option<String> {
+    args.windows(2)
+        .find(|w| w[0] == "--scan-path")
+        .map(|w| w[1].clone())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1453,10 +1475,16 @@ pub fn run() {
             dismiss_download_alert,
             check_app_update,
             install_app_update,
-            open_url
+            open_url,
+            take_pending_scan
         ])
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             show_main(app);
+            if let Some(path) = scan_path_arg(&args) {
+                let state = app.state::<Arc<AppState>>();
+                *state.pending_scan.lock().unwrap() = Some(path.clone());
+                let _ = app.emit("context-scan", path);
+            }
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
@@ -1486,6 +1514,13 @@ pub fn run() {
             let _ = autostart::set_autostart(
                 state.persisted.lock().unwrap().settings.autostart,
             );
+            {
+                let s = &state.persisted.lock().unwrap().settings;
+                let _ = contextmenu::set_context_menu(s.context_menu, &s.language);
+            }
+            if let Some(path) = scan_path_arg(&std::env::args().collect::<Vec<_>>()) {
+                *state.pending_scan.lock().unwrap() = Some(path);
+            }
             let (protection, _) = state.protection();
             let lang = state.persisted.lock().unwrap().settings.language.clone();
             let (open, quick, quit, tooltip) = tray_labels(&lang, protection);

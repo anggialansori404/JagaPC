@@ -49,7 +49,7 @@ Cloud ClamAV may come in phase 2 on a separate VPS, never on the Shield box.
 
 ### Out (post-MVP)
 - Kernel driver / real-time interception (never fight Defender)
-- Scan-while-copy MangCopy integration (phase 2 headline feature)
+- Scan-while-copy MangCopy integration (phase 2 headline feature) — JagaPC side built 21 Dec 2026: headless `jagapc scan` CLI (exit 0/1/2, --json/--stdin-paths/--json-lines, docs/SCAN-API.md), Explorer context menu 'Scan dengan JagaPC' (HKCU, toggle default on); MangCopy side brief in docs/MANGCOPY-INTEGRATION.md, not yet integrated
 - Office console + Telegram alerts + QRIS licensing (phase 2 revenue)
 - Cloud ClamAV scan on a separate VPS (phase 2; never the Shield VPS)
 - VirusTotal hash lookup (idea noted 21 Dec 2026, needs deeper thought — NOT built): optional SHA-256 lookup only, never file upload; user-provided API key in Pengaturan; queried only for the unknown-unsigned set; results cached by hash; free-tier limits (4/min, 500/day) and non-commercial-use caveat to verify before any build; verdict enrichment only, never a replacement for local rules/hash pack/engine.

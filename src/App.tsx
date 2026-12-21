@@ -42,7 +42,7 @@ interface Settings {
   usb_protection: boolean; usb_mode: UsbMode; download_protection: boolean;
   download_mode: DownloadMode; engine_on_download: boolean;
   copy_protection: boolean; auto_update: boolean; light_mode: boolean;
-  autostart: boolean; first_run_done: boolean; language: string;
+  autostart: boolean; context_menu: boolean; first_run_done: boolean; language: string;
 }
 interface DownloadAlert { finding: Finding; auto_quarantined: boolean }
 interface UpdateInfo {
@@ -178,6 +178,10 @@ export default function App() {
 
   useEffect(() => {
     void refreshState();
+    // Explorer context menu first launch: scan the forwarded target.
+    invoke<string | null>("take_pending_scan")
+      .then((path) => { if (path) void runScanCommand("scan_path", { path }); })
+      .catch(() => { /* browser dev */ });
     // OTA check on start: prompt only, never auto-download.
     invoke<UpdateInfo | null>("check_app_update")
       .then((u) => { if (u) setUpdateInfo(u); })
@@ -188,6 +192,7 @@ export default function App() {
       listen<number | null>("pack-progress", (e) => setPackPercent(e.payload)),
       listen<string>("deep-scan-stage", (e) => setDeepStage(e.payload)),
       listen("tray-quick-scan", () => { void runScanCommand("scan_quick", {}); }),
+      listen<string>("context-scan", (e) => { void runScanCommand("scan_path", { path: e.payload }); }),
       listen<DownloadAlert>("download-alert", (e) => setDownloadAlert(e.payload)),
       listen<number | null>("update-progress", (e) => setUpdatePercent(e.payload)),
       listen<Drive>("usb-inserted", (e) => {
@@ -1091,6 +1096,9 @@ export default function App() {
             <label className="chk"><input type="checkbox" checked={settings?.autostart ?? true}
               onChange={(e) => void updateSettings({ autostart: e.target.checked })} />
               <span className="tx"><b>{t.settings.autostart}</b><small>{t.settings.autostartSub}</small></span></label>
+            <label className="chk"><input type="checkbox" checked={settings?.context_menu ?? true}
+              onChange={(e) => void updateSettings({ context_menu: e.target.checked })} />
+              <span className="tx"><b>{t.settings.contextMenu}</b><small>{t.settings.contextMenuSub}</small></span></label>
             <label className="chk"><input type="checkbox" checked={settings?.light_mode ?? false}
               onChange={(e) => void updateSettings({ light_mode: e.target.checked })} />
               <span className="tx"><b>{t.settings.lightMode}</b><small>{t.settings.lightModeSub}</small></span></label>

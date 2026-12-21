@@ -32,6 +32,8 @@ pub enum DownloadMode {
     Off,
 }
 
+fn default_true() -> bool { true }
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -51,6 +53,9 @@ pub struct Settings {
     /// guard that is not running protects nothing; toggle in
     /// Pengaturan ("Jalan saat Windows nyala").
     pub autostart: bool,
+    /// Explorer context menu 'Scan dengan JagaPC' (HKCU, no admin). Default on.
+    #[serde(default = "default_true")]
+    pub context_menu: bool,
     /// First-run welcome shown + acknowledged.
     pub first_run_done: bool,
     /// "system" | "id" | "en" — mirrors the frontend language pref so
@@ -70,6 +75,7 @@ impl Default for Settings {
             auto_update: true,
             light_mode: false,
             autostart: true,
+            context_menu: true,
             first_run_done: false,
             language: "system".into(),
         }

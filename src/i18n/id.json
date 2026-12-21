@@ -182,6 +182,8 @@
     "engineOnDownloadSub": "Hanya jika mesin terpasang. Menyalakan mesin memakai sekitar 1,2 GB RAM.",
     "autostart": "Jalan saat Windows nyala",
     "autostartSub": "JagaPC berjaga di tray sejak kamu masuk Windows",
+    "contextMenu": "Menu klik kanan Explorer",
+    "contextMenuSub": "Klik kanan file atau folder: \"Scan dengan JagaPC\"",
     "about": "Tentang",
     "versionLine": "JagaPC versi {version} · saluran {channel}",
     "channelDebug": "debug (uji)",

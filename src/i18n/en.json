@@ -182,6 +182,8 @@
     "engineOnDownloadSub": "Only if the engine is installed. Starting it uses about 1.2 GB RAM.",
     "autostart": "Run when Windows starts",
     "autostartSub": "JagaPC guards from the tray as soon as you sign in",
+    "contextMenu": "Explorer context menu",
+    "contextMenuSub": "Right-click a file or folder: \"Scan with JagaPC\"",
     "about": "About",
     "versionLine": "JagaPC version {version} · {channel} channel",
     "channelDebug": "debug (testing)",
