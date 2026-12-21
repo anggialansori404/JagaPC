@@ -1,0 +1,165 @@
+{
+  "app": {
+    "name": "JagaPC",
+    "title": "JagaPC — Second-Layer Antivirus",
+    "tagline": "Second-layer antivirus · Windows Defender stays primary"
+  },
+  "menu": {
+    "file": "File",
+    "scan": "Scan",
+    "tools": "Tools",
+    "help": "Help"
+  },
+  "tabs": {
+    "home": "Home",
+    "scan": "Scan",
+    "quarantine": "Quarantine",
+    "office": "Office",
+    "settings": "Settings"
+  },
+  "state": {
+    "ok": {
+      "label": "Safe",
+      "lamp": "PROTECTED",
+      "lampSub": "All protection active",
+      "alertTitle": "No threats found",
+      "alertBody": "Last scan yesterday was clean. Flash drives and downloads are still checked automatically.",
+      "status": "Protected",
+      "threat": "3 threats blocked this week"
+    },
+    "bad": {
+      "label": "Virus Found",
+      "lamp": "VIRUS FOUND",
+      "lampSub": "13 threats on flash drive E:\\",
+      "alertTitle": "Flash drive E:\\ is infected with a shortcut virus",
+      "alertBody": "12 dangerous shortcuts and 1 foreign program found. Your 34 real files were hidden by the virus and can be restored. Do not open any shortcut on this flash drive.",
+      "status": "Virus found",
+      "threat": "13 threats waiting to be cleaned"
+    },
+    "warn": {
+      "label": "Needs Attention",
+      "lamp": "NEEDS ATTENTION",
+      "lampSub": "Virus database is 6 days old",
+      "alertTitle": "Virus database not updated",
+      "alertBody": "Last updated 6 days ago. USB protection still works, but new viruses may not be recognized yet. Connect to the internet and update.",
+      "status": "Needs attention",
+      "threat": "Database not updated for 6 days"
+    },
+    "scan": {
+      "label": "Scanning",
+      "lamp": "SCANNING",
+      "lampSub": "Flash drive E:\\ · 68% done",
+      "alertTitle": "Scanning flash drive E:\\ KINGSTON 16 GB",
+      "alertBody": "Do not unplug yet. Files hidden by the virus will be shown again after the scan finishes.",
+      "status": "Scanning",
+      "threat": "Scanning 1,284 of 1,891 files"
+    }
+  },
+  "protection": {
+    "legend": "Protection",
+    "active": "ACTIVE",
+    "ready": "READY",
+    "missing": "NOT INSTALLED",
+    "usb": "USB protection",
+    "usbSub": "Checked as soon as it is plugged in",
+    "download": "Download protection",
+    "downloadSub": "Checked before opening",
+    "copy": "Scan while copying",
+    "copySub": "Infected files are not copied",
+    "engine": "Full scan engine · ClamAV",
+    "engineReady": "Ready · off while idle, RAM free",
+    "engineMissing": "Not installed, full scan unavailable yet"
+  },
+  "actions": {
+    "scanUsb": "Scan Flash Drive",
+    "scanQuick": "Quick PC Scan",
+    "updateDb": "Update Database",
+    "clean": "Clean & Restore My Files",
+    "viewQuarantine": "View Quarantine",
+    "ignore": "Ignore",
+    "updateNow": "Update Now",
+    "remindLater": "Remind Me Later",
+    "pause": "Pause",
+    "stop": "Stop",
+    "restore": "Restore",
+    "delete": "Delete",
+    "exportLog": "Export Log",
+    "scanAll": "Scan All PCs",
+    "addPc": "Add PC",
+    "downloadEngine": "Download & Enable"
+  },
+  "scan": {
+    "progress": "68% · 1,284 of 1,891 files · about 40 seconds left",
+    "colFinding": "Finding",
+    "colDetail": "Details",
+    "colStatus": "Status",
+    "colCount": "Count",
+    "shortcutVirus": "12 shortcut viruses",
+    "shortcutDetail": "Real folders hidden, shortcuts run the virus",
+    "foreignProgram": "update_flash.exe",
+    "foreignDetail": "Detected by ClamAV engine, quarantined",
+    "realFiles": "34 real files",
+    "realFilesDetail": "Documents, Photos, and Reports ready to restore",
+    "virus": "VIRUS",
+    "quarantined": "QUARANTINED",
+    "recoverable": "RECOVERABLE",
+    "foundShortcut": "Shortcut virus",
+    "foundForeign": "Foreign program",
+    "foundHidden": "Hidden real files"
+  },
+  "quarantine": {
+    "title": "Quarantine",
+    "sub": "Files are locked and cannot run. False detection? Just restore them.",
+    "colFile": "File",
+    "colSource": "Source",
+    "colAction": "Action",
+    "srcUsb": "Flash drive E:\\ · today 10.02 · detected by ClamAV engine",
+    "srcApk": "Downloads · yesterday · OTP code stealer",
+    "srcMacro": "Email · 3 days ago · suspicious macro"
+  },
+  "office": {
+    "title": "Office — 12 PCs",
+    "sub": "One screen for every PC. Alerts go to the admin's Telegram.",
+    "colPc": "PC",
+    "colDetail": "Details",
+    "colStatus": "Status",
+    "cashier": "Cashier PC 1",
+    "cashierDetail": "Yesterday's scan was clean",
+    "admin": "Admin PC",
+    "adminDetail": "USB virus cleaned 09.47",
+    "cs": "CS PC 2",
+    "csDetail": "Today's scan was clean",
+    "warehouse": "Warehouse PC",
+    "warehouseDetail": "Offline since yesterday",
+    "safe": "SAFE",
+    "cleaned": "CLEANED",
+    "offline": "OFFLINE",
+    "price": "Office Pack Rp25,000 / PC / year · Pay with QRIS"
+  },
+  "settings": {
+    "title": "Settings",
+    "sub": "Everything is managed here. No need to install anything yourself.",
+    "language": "Language",
+    "languageSub": "JagaPC display language",
+    "langSystem": "Follow system",
+    "langId": "Bahasa Indonesia",
+    "langEn": "English",
+    "general": "General",
+    "autoUpdate": "Automatic database updates",
+    "autoUpdateSub": "Only while the PC is idle and plugged in",
+    "lightMode": "Light mode",
+    "lightModeSub": "For low-RAM PCs: quick scan only, no full engine",
+    "engineNote": "The engine only runs during a full scan, uses about 1.2 GB RAM, then turns itself off after 5 idle minutes.",
+    "demoState": "Status demo (Phase 0)",
+    "demoStateSub": "Switch the status display to see all four states."
+  },
+  "statusbar": {
+    "database": "Database: up to date · today 09.41",
+    "engine": "ClamAV engine: ready · 1.4.3"
+  },
+  "todo": {
+    "legend": "To Do",
+    "updateDb": "Update virus database",
+    "updateDbSub": "Small download, about 2 MB"
+  }
+}

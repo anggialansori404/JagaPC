@@ -1,0 +1,195 @@
+# JagaPC — MVP Plan
+
+Locked direction 21 Dec 2026. Design: see `DESIGN.md` (Laut minimalist,
+icon B, slider Pengaturan). Concept stage — this plan is the build order.
+
+## Positioning (one sentence)
+Second-layer antivirus for Indonesian PCs: USB + download protection,
+Defender stays the main antivirus. Smadav's job, modern architecture,
+office console Smadav doesn't have.
+
+**MVP is local-only (Sir's decision, 21 Dec 2026): no VPS, no cloud scan.**
+ClamAV is still leveraged offline — its signature hashes are compiled into
+a signed local hash/rule pack the app downloads and matches on-device.
+Cloud ClamAV may come in phase 2 on a separate VPS, never on the Shield box.
+
+## MVP scope
+
+### In
+1. Tray app, autostart, single instance, close-to-tray
+2. USB insertion watch → auto-scan prompt/result
+3. Manual scan: folder / drive / quick scan (Downloads, Desktop, Startup)
+4. Local detection rules (no cloud needed):
+   - Shortcut worm: `.lnk` files mirroring hidden folders, autorun.inf
+   - Hidden/system attribute abuse → unhide & restore user files
+   - Double extension (`invoice.pdf.exe`), script droppers
+     (`.vbs/.js/.bat/.ps1/.scr` in user-writable paths)
+   - Executable in recycle bin / temp masquerading as document
+5. Local hash matching against a signed hash/rule pack derived from
+   ClamAV signature hashes + own Indonesian-threat signatures
+6. Unknown executable/archive → honest "Hati-hati: belum dikenal"
+   verdict with reasons (no upload, no cloud in MVP)
+7. Quarantine vault: isolate, restore, delete, audit log + export
+8. Download watcher: new files in Downloads checked before open
+9. Silent signature/rule updates; app OTA via signed updater
+10. Plain-language verdicts: Aman / Hati-hati / Berbahaya + reasons
+11. Multi-language (i18n) from day one — not Indonesian-only:
+    - MVP ships **Bahasa Indonesia + English**; architecture ready for more
+      locales without code changes (one JSON file per language)
+    - Default: **follow Windows system language** (id → Indonesia,
+      en → English, anything else → English fallback)
+    - Manual override in Pengaturan → Bahasa: *Ikuti sistem /
+      Bahasa Indonesia / English*; applies instantly, no restart,
+      persisted per user
+    - Every user-facing string externalized: UI, tray menu, notifications,
+      verdict reasons, quarantine/audit export, installer (NSIS multilingual)
+    - Dates/numbers formatted per locale; no hardcoded strings in code
+    - CI check: missing/extra translation keys fail the build;
+      long-text layout test so classic tabs/buttons never clip
+
+### Out (post-MVP)
+- Kernel driver / real-time interception (never fight Defender)
+- Scan-while-copy MangCopy integration (phase 2 headline feature)
+- Office console + Telegram alerts + QRIS licensing (phase 2 revenue)
+- Cloud ClamAV scan on a separate VPS (phase 2; never the Shield VPS)
+- Browser extension, email scanning, ransomware rollback
+- Android companion
+
+## Architecture
+
+### Client (Windows)
+- Tauri v2 + Rust backend + React frontend (same stack as MangCopy;
+  reuse tray, single-instance, NSIS installer, signed OTA patterns)
+- Rust modules: `usb_watch` (device arrival), `scanner` (walk + rules),
+  `hash` (SHA-256 streaming + pack matching), `quarantine`
+  (vault + metadata DB), `history` (audit log), `updater`
+- Local state: SQLite (scan history, quarantine index, hash cache with TTL)
+- No admin required for core features; per-user install
+
+### Signature pack pipeline (no server to run)
+- Build job (GitHub Actions, scheduled): fetch ClamAV signature DB,
+  extract file hashes, merge own Indonesian-threat signatures, compile a
+  compact signed pack (hash set + rules + version), publish as a release
+  asset. The app downloads it like an update and verifies the signature.
+- No VPS, no API, no upload endpoint, nothing to attack or pay for.
+- Pack size target: a few MB. Delta updates if it grows.
+
+### Privacy rules (product promise, shown in app)
+- Nothing leaves the PC in MVP: no uploads, no hash lookups, no telemetry
+- Only network traffic: signed signature-pack + app update downloads
+
+### Licensing note
+ClamAV is GPLv2 and its signature database has its own terms. MVP uses
+hash values derived from the database in a data pack; verify database
+redistribution terms before public release, and keep the client binary
+free of libclamav code. Client stays proprietary.
+
+## Detection flow (per file)
+1. Local rules (shortcut worm, attributes, extension tricks) → verdict
+2. Hash match against signed pack (ClamAV-derived + own signatures)
+3. Known-clean allowlist (signed system files, popular installers)
+4. Unknown executable/archive → "Hati-hati: belum dikenal" with reasons
+   (never silently "Aman")
+
+## Build phases
+
+| Phase | Deliverable | Est. focused days |
+|---|---|---|
+| 0 | Repo scaffold (Tauri v2 + React), CI Windows build, icon B wired | 1–2 | ✅ done 21 Dec 2026: private repo anggialansori404/JagaPC, classic shell + 4 states, i18n id/en scaffold, CI (frontend/i18n, Rust, Windows NSIS) + release workflow |
+| 1 | Scanner core: walk, local rules, unhide/restore, unit tests with synthetic fixtures | 5–7 |
+| 2 | UI shell per DESIGN.md (classic locked): Beranda, Scan, Karantina, Kantor, Pengaturan; tray + USB watch; i18n id/en, follow-system + manual picker | 5–6 |
+| 3 | Quarantine vault + history/audit export | 2–3 |
+| 4 | Signature pack pipeline: ClamAV hash extraction, signing, publish; client pack update + matching | 3–4 |
+| 5 | Download watcher, silent updates, NSIS installer, signed OTA | 3–4 |
+| 6 | Hardening: false-positive pass, perf on low-end PC, beta with 5–10 users | 4–5 |
+
+Total MVP: ~23–31 focused days (~4–5 weeks part-time). No server to operate.
+
+## Testing
+- Synthetic shortcut-worm fixture (safe: creates .lnk + hidden folder,
+  no payload) — cleanup must restore 100% of user files
+- EICAR test file must match via the local hash pack
+- False-positive corpus: clean flashdisk images, office documents,
+  installers — zero quarantines allowed
+- Offline mode: local rules + cache still protect; UI states it plainly
+- Low-end target: 4 GB RAM PC, scan must not freeze Explorer
+
+## Distribution & trust
+- GitHub Releases + in-app signed OTA (MangCopy pattern)
+- Code signing: start unsigned (SmartScreen warning is a real adoption
+  cost); budget for an OV certificate once beta validates demand
+- Landing page: one claim — "Flashdisk aman, file kembali" — with the
+  cleanup demo as the hero proof
+
+## Risks
+- ClamAV detection lags commercial engines → sell workflow + cleanup,
+  never "better than Defender"; honest second-layer positioning
+- False positives destroy trust faster than missed detections → quarantine
+  is always reversible, verdicts explain themselves in plain Indonesian
+- Unknown-file verdicts are weaker without cloud scan → honest
+  "Hati-hati" labeling; cloud ClamAV is the phase-2 upgrade on its own VPS
+- Smadav brand gravity → don't clone; win on dashboard, auto-update,
+  modern UI, and scan-while-copy later
+
+## Success criteria (MVP exit)
+- Shortcut-worm flashdisk cleaned + files restored in < 60 seconds
+- App < 15 MB installed, idle RAM < 60 MB, no admin prompt
+- 10 beta users keep it installed after 2 weeks without disabling it
+- Zero false-positive quarantines in beta corpus
+
+## ClamAV level — open decision (numbers checked 21 Dec 2026)
+
+Sir asked whether the MVP still uses the ClamAV engine/database.
+Precise state: **database hashes yes, engine no** in the plan above.
+Checked figures for the three levels:
+
+| Level | Download | RAM while scanning | Catches repacked variants? |
+|---|---|---|---|
+| Hash pack only (current plan) | App <15 MB + pack a few MB | Tens of MB | No — a hash stops matching if one byte changes (ClamAV docs) |
+| Optional engine download | ~160 MB total: engine installer ~51.5 MB (official 1.4.0-rc x64 MSI) + signature DB ~110 MB via freshclam | Heavy: ClamAV docs list 3 GiB+ system RAM for Windows 10/11; loading the DB takes >1 GB | Yes — unpacks archives, content/bytecode signatures |
+| Bundle full engine | Same ~160 MB in every install | Same heavy load | Yes |
+
+Correction to the in-chat estimate: the optional engine is **not**
+~110 MB all-in — that figure is the database alone. Engine + database
+is ~160 MB of downloads, and third-party full installers run ~212 MB.
+
+Recommendation stands: hash pack for MVP (light is the Smadav-class
+promise), optional engine as a phase-2 settings download running as a
+separate process (keeps GPL clean — libclamav must not be linked into
+closed-source software, per ClamAV docs). Sources: docs.clamav.net
+(hash signatures, libclamav licensing, system requirements),
+clamav.net downloads listing.
+
+## Open decisions for Sir
+0. ClamAV level: hash pack only / optional engine download / bundle full
+1. Repo: new public `JagaPC` repo, or private until beta?
+2. Signature pack hosting: GitHub Releases (recommended) vs own CDN
+3. Name final: JagaPC vs Mang-family name
+4. Beta audience first: personal/warnet/sekolah, or BPR office PCs
+
+## Optimal engine mode (if optional ClamAV engine is chosen)
+Never resident by default. Tiered:
+1. Idle: JagaPC tray only (tens of MB), engine process off.
+2. USB/download event: local rules + hash pack instantly.
+3. Deep scan: start clamd on demand, scan the queue, keep warm ~5 min
+   for follow-up scans, then stop it and release the ~1.2 GB.
+4. `ConcurrentDatabaseReload no` + freshclam only while idle/charging,
+   so the reload RAM doubling never hits during use.
+5. Hash+mtime cache skips unchanged files; engine scans only risky types
+   (exe/dll/script/archive/office docs) with size caps and thread limits;
+   media files skipped by default.
+6. Auto light mode on PCs with <8 GB RAM: hash pack only, engine scan
+   offered manually with a plain-language warning.
+
+## Engine provisioning (managed by JagaPC, no manual install)
+User never installs ClamAV manually. In Pengaturan: "Mesin scan lengkap
+(ClamAV)" with one button. JagaPC then:
+1. Detects an existing ClamAV install (Program Files / PATH) and uses it.
+2. Otherwise downloads the official ClamAV Windows package, verifies its
+   checksum, and unpacks it into JagaPC's own app-data folder (no admin
+   prompt, no system-wide install, removable in one click).
+3. Writes clamd.conf/freshclam.conf itself (on-demand mode, reload and
+   update policy per optimal engine mode), runs freshclam for the first
+   database download with progress in the UI.
+4. Shows engine + database version and last update in plain Indonesian;
+   update/uninstall buttons manage the whole lifecycle.

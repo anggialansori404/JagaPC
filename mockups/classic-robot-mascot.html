@@ -1,0 +1,134 @@
+<style>
+*{box-sizing:border-box;font-family:Tahoma,'MS Sans Serif','Segoe UI',sans-serif}
+.switch{display:flex;gap:7px;flex-wrap:wrap;max-width:680px;margin:0 auto 10px}
+.switch button{flex:1;min-width:128px;border:1px solid #A9A294;background:#F5F3EC;color:#1A1A1A;border-radius:4px;padding:8px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;box-shadow:inset 0 1px 0 #fff}
+.switch button.on{background:#083344;color:#fff;border-color:#062635}
+.win{width:100%;max-width:680px;margin:0 auto;background:#ECE9E2;color:#1A1A1A;border:1px solid #6E7B80;border-radius:6px;overflow:hidden;font-size:13px;box-shadow:0 6px 22px rgba(0,0,0,.20)}
+.win button{color:#1A1A1A}
+.title{background:#083344;color:#fff;padding:6px 10px;display:flex;align-items:center;gap:8px;font-weight:700;font-size:12.5px}
+.tile{width:20px;height:20px;flex:none;border-radius:3px;background:#fff;color:#083344;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;position:relative}
+.tile i{position:absolute;top:2px;right:2px;width:5px;height:5px;border-radius:50%;background:#0E9F8A}
+.winbtn{margin-left:auto;display:flex;gap:4px}.winbtn span{width:26px;height:18px;background:#0B4258;border:1px solid #2A6B7A;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff}
+.menu{display:flex;flex-wrap:wrap;padding:2px 6px;background:#F5F3EC;border-bottom:1px solid #C9C4B8}
+.menu button{border:1px solid transparent;background:transparent;padding:3px 10px;font-size:12.5px;cursor:pointer;font-family:inherit;color:#1A1A1A}
+.head{padding:8px 14px;display:flex;align-items:center;gap:13px;flex-wrap:wrap;border-bottom:2px solid #062635;background:#0B4258;color:#fff}
+.head.warn{background:#7C4A03}.head.bad{background:#7F1D1D}.head.scan{background:#164E63}
+.mascot{width:52px;height:66px;flex:none;border:2px solid #062635;box-shadow:2px 2px 0 rgba(0,0,0,.25);overflow:hidden;position:relative;background:#0B4258;display:flex;align-items:center;justify-content:center}
+.mascot img{width:100%;height:100%;object-fit:cover;image-rendering:pixelated;display:block}
+.mascot .gem{position:absolute;right:3px;bottom:3px;width:11px;height:11px;border-radius:50%;border:2px solid #fff;background:#16A34A}
+.head h2{margin:0;font-size:20px;color:#fff}.head p{margin:2px 0 0;font-size:12px;color:#E8F4F1}
+.lamp{margin-left:auto;display:flex;align-items:center;gap:9px;background:#FDFCF8;border:2px solid #062635;box-shadow:inset 0 1px 0 #fff,2px 2px 0 rgba(0,0,0,.25);padding:6px 12px 6px 8px;min-width:198px}
+.lamp .ic{width:30px;height:30px;flex:none;display:flex;align-items:center;justify-content:center}
+.lamp b{font-size:13px;display:block;color:#1A1A1A}.lamp span{font-size:11px;color:#3F4A4D;display:block;margin-top:1px}
+.tabs{display:flex;gap:3px;padding:7px 8px 0;background:#ECE9E2}
+.tabs button{flex:1 1 0;min-width:0;border:1px solid #A9A294;border-bottom:0;background:#DDD8CB;padding:7px 2px;font-size:12.5px;cursor:pointer;font-family:inherit;border-radius:5px 5px 0 0;color:#1A1A1A;box-shadow:inset 0 1px 0 #fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tabs button.on{background:#FDFCF8;font-weight:700;color:#083344;position:relative;top:1px}
+.badge{background:#C0392B;color:#fff;border-radius:999px;font-size:10px;padding:1px 6px;font-weight:700}
+.body{background:#FDFCF8;border-top:1px solid #A9A294;padding:14px 16px;min-height:250px;color:#1A1A1A}
+.alert{display:flex;gap:12px;border:2px solid;padding:12px;margin-bottom:13px;background:#fff;align-items:flex-start}
+.alert.bad{border-color:#991B1B;background:#FEF2F2}.alert.warn{border-color:#92400E;background:#FFFBEB}
+.alert.ok{border-color:#166534;background:#F0FDF4}.alert.scan{border-color:#155E75;background:#ECFEFF}
+.alert .ic{flex:none;width:30px;height:30px;display:flex;align-items:center;justify-content:center}
+.alert b{font-size:14.5px;display:block;color:#1A1A1A}.alert p{margin:3px 0 0;font-size:12.5px;color:#3F4A4D;line-height:1.55}
+fieldset{border:1px solid #B9B2A0;border-radius:3px;padding:10px 14px 6px;margin:0 0 13px;background:#fff}
+legend{font-size:12.5px;font-weight:700;color:#083344;padding:0 6px;background:#fff}
+.chk{display:flex;gap:9px;align-items:flex-start;padding:6px 0;border-bottom:1px dotted #D8D3C6;flex-wrap:wrap}
+.chk:last-child{border-bottom:0}.chk input{margin-top:2px;width:15px;height:15px;flex:none;accent-color:#083344}
+.chk .tx{flex:1;min-width:170px}.chk b{font-size:13.5px;display:block;color:#1A1A1A}
+.chk small{color:#3F4A4D;font-size:12px;display:block;margin-top:1px;line-height:1.5}
+.chk .st{margin-left:auto;font-size:11.5px;font-weight:700;flex:none;padding-top:2px}
+.green{color:#14532D}.amber{color:#7C4A03}.red{color:#991B1B}
+.btn{display:inline-flex;align-items:center;gap:7px;background:#F5F3EC;color:#1A1A1A;border:1px solid #7A8A91;border-radius:3px;padding:7px 14px;font-size:13px;cursor:pointer;font-family:inherit;box-shadow:inset 0 1px 0 #fff,inset 0 -1px 0 #C9C4B8;white-space:nowrap}
+.btn.primary{background:#083344;color:#fff;border-color:#062635;font-weight:700}
+.btn.danger{background:#991B1B;color:#fff;border-color:#5C1212;font-weight:700}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.tblwrap{overflow-x:auto;border:1px solid #DDD8CB;background:#fff;margin-bottom:13px}
+table{width:100%;min-width:460px;border-collapse:collapse;font-size:12.5px;color:#1A1A1A}
+th{text-align:left;background:#E3F2F0;color:#083344;padding:6px 8px;border:1px solid #B9CFC9}
+td{padding:7px 8px;border:1px solid #DDD8CB;background:#fff;color:#1A1A1A}
+.progress{height:19px;border:1px solid #7A8A91;background:#fff;padding:2px;display:flex;gap:2px;margin:9px 0 7px}
+.progress i{flex:1;background:#0E7490}.progress i.off{background:#E7EFED}
+.statusbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));background:#ECE9E2;border-top:1px solid #A9A294;font-size:12px;color:#1A1A1A;padding:4px;gap:4px}
+.statusbar div{border:1px solid #C9C4B8;background:#F5F3EC;color:#1A1A1A;padding:5px 10px;line-height:1.45;box-shadow:inset 0 1px 2px rgba(0,0,0,.08)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px}
+@media(max-width:520px){.lamp{margin-left:0;width:100%}.tabs button{font-size:11.5px}}
+</style>
+<div class="switch">
+<button class="on" onclick="setState('ok',this)">Aman</button>
+<button onclick="setState('bad',this)">Ada Virus</button>
+<button onclick="setState('warn',this)">Perlu Perhatian</button>
+<button onclick="setState('scan',this)">Sedang Scan</button>
+</div>
+<div class="win">
+<div class="title"><div class="tile">J<i></i></div><span>JagaPC — Antivirus Lapisan Kedua</span>
+<div class="winbtn"><span>–</span><span>▢</span><span>✕</span></div></div>
+<div class="menu"><button>File</button><button>Scan</button><button>Tools</button><button>Bantuan</button></div>
+<div class="head" id="head">
+<div class="mascot" style="width:44px;height:44px;background:#FDFCF8;color:#083344;font-size:26px;font-weight:800">J<span class="gem" id="gem"></span></div>
+<div><h2>JagaPC</h2><p>Antivirus lapisan kedua · Windows Defender tetap utama</p></div>
+<div class="lamp"><div class="ic" id="lamp-ic"></div><div><b id="lamp-title"></b><span id="lamp-sub"></span></div></div>
+</div>
+<div class="tabs"><button class="on">Beranda</button><button>Scan</button>
+<button>Karantina <span class="badge" id="quar-badge">3</span></button>
+<button>Kantor</button><button>Pengaturan</button></div>
+<div class="body" id="body"></div>
+<div class="statusbar"><div id="status-main"></div><div>Database: terbaru · hari ini 09.41</div>
+<div>Mesin ClamAV: siap · 1.4.3</div><div id="status-threat"></div></div></div>
+<script>
+var bi={
+usb:'<svg width="16" height="16" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="6" fill="#CBD5E1" stroke="#475569"/><rect x="10.5" y="3.5" width="1.6" height="1.6" fill="#475569"/><rect x="12.9" y="3.5" width="1.6" height="1.6" fill="#475569"/><path d="M8 8h8v9a4 4 0 0 1-8 0z" fill="#5EEAD4" stroke="#0F766E"/><circle cx="12" cy="14" r="1.8" fill="#083344"/></svg>',
+pc:'<svg width="16" height="16" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" fill="#E0F2FE" stroke="#155E75" stroke-width="1.6"/><path d="M13 6l-3.4 4.6H12L10.8 14l3.8-4.8H12.2z" fill="#F59E0B" stroke="#92400E" stroke-width=".8"/><path d="M9 20h6M12 16v4" stroke="#155E75" stroke-width="1.8" stroke-linecap="round"/></svg>',
+db:'<svg width="16" height="16" viewBox="0 0 24 24"><ellipse cx="10" cy="5.5" rx="6.5" ry="2.8" fill="#E3F2F0" stroke="#155E75" stroke-width="1.5"/><path d="M3.5 5.5v9c0 1.6 2.9 2.8 6.5 2.8s6.5-1.2 6.5-2.8v-9" fill="#E3F2F0" stroke="#155E75" stroke-width="1.5"/><path d="M3.5 10c0 1.6 2.9 2.8 6.5 2.8s6.5-1.2 6.5-2.8" fill="none" stroke="#155E75" stroke-width="1.3"/><path d="M17.5 15.5a4.4 4.4 0 1 1-1.2 3" fill="none" stroke="#15803D" stroke-width="2" stroke-linecap="round"/><path d="M21.8 14.8v3.4h-3.4" fill="none" stroke="#15803D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+broom:'<svg width="16" height="16" viewBox="0 0 24 24"><path d="M15 3l6 6-2 2-6-6z" fill="#F2C49B" stroke="#92400E"/><path d="M13 9l2 2-6.5 6.5a5.6 5.6 0 0 1-5 1.6c.4-2 .6-3.4 2-5z" fill="#F59E0B" stroke="#92400E"/></svg>',
+lock:'<svg width="16" height="16" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" fill="#F59E0B" stroke="#92400E" stroke-width="1.4"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="#475569" stroke-width="2.2"/><circle cx="12" cy="15" r="1.8" fill="#1A1A1A"/></svg>',
+clock:'<svg width="16" height="16" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="#F5F3EC" stroke="#475569" stroke-width="1.8"/><path d="M12 7v5l3.5 2" fill="none" stroke="#1A1A1A" stroke-width="2" stroke-linecap="round"/></svg>',
+pause:'<svg width="16" height="16" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" fill="#475569"/><rect x="14" y="5" width="4" height="14" fill="#475569"/></svg>',
+stop:'<svg width="16" height="16" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" fill="#DC2626" stroke="#7F1D1D"/></svg>',
+x:'<svg width="16" height="16" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="#991B1B" stroke-width="2.6" stroke-linecap="round"/></svg>'};
+var icons={
+ok:'<svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 2l8 3v6c0 5-3.4 9-8 11-4.6-2-8-6-8-11V5z" fill="#15803D" stroke="#14532D" stroke-width="1.4"/><path d="M8.5 12l2.4 2.4L15.7 9.6" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+bad:'<svg width="28" height="28" viewBox="0 0 24 24"><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" fill="#DC2626" stroke="#7F1D1D" stroke-width="1.4"/><path d="M9 9l6 6M15 9l-6 6" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>',
+warn:'<svg width="28" height="28" viewBox="0 0 24 24"><path d="M12 3L22 20H2z" fill="#F59E0B" stroke="#92400E" stroke-width="1.4" stroke-linejoin="round"/><path d="M12 9v5" stroke="#1A1A1A" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17" r="1.4" fill="#1A1A1A"/></svg>',
+scan:'<svg width="28" height="28" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7" fill="#E0F2FE" stroke="#155E75" stroke-width="2"/><path d="M16 16l5.5 5.5" stroke="#155E75" stroke-width="3" stroke-linecap="round"/><path d="M7.5 10.5h6" stroke="#155E75" stroke-width="2" stroke-linecap="round"/></svg>'};
+var states={
+ok:{cls:'',gem:'#16A34A',title:'TERLINDUNGI',sub:'Semua proteksi aktif',status:'<span class="dot" style="background:#16A34A"></span>Terlindungi',threat:'3 ancaman diblokir minggu ini',badge:'3',body:
+'<div class="alert ok"><div class="ic">'+icons.ok+'</div><div><b>Tidak ada ancaman ditemukan</b><p>Scan terakhir kemarin bersih. Flashdisk dan unduhan tetap diperiksa otomatis.</p></div></div>'+
+'<fieldset><legend>Proteksi</legend>'+
+'<label class="chk"><input type="checkbox" checked><span class="tx"><b>Proteksi USB</b><small>Diperiksa begitu dicolok</small></span><span class="st green">AKTIF</span></label>'+
+'<label class="chk"><input type="checkbox" checked><span class="tx"><b>Proteksi unduhan</b><small>Dicek sebelum dibuka</small></span><span class="st green">AKTIF</span></label>'+
+'<label class="chk"><input type="checkbox" checked><span class="tx"><b>Mesin scan lengkap · ClamAV</b><small>Siap · mati saat santai, RAM bebas</small></span><span class="st green">SIAP</span></label></fieldset>'+
+'<div class="actions"><button class="btn primary">'+bi.usb+'Scan Flashdisk</button><button class="btn">'+bi.pc+'Scan Cepat PC</button><button class="btn">'+bi.db+'Update Database</button></div>'},
+bad:{cls:'bad',gem:'#DC2626',title:'VIRUS DITEMUKAN',sub:'13 ancaman di flashdisk E:\\',status:'<span class="dot" style="background:#DC2626"></span>Virus ditemukan',threat:'13 ancaman menunggu dibersihkan',badge:'16',body:
+'<div class="alert bad"><div class="ic">'+icons.bad+'</div><div><b>Flashdisk E:\\ terinfeksi virus shortcut</b><p>12 shortcut berbahaya dan 1 program asing ditemukan. 34 file aslimu disembunyikan virus dan bisa dipulihkan. Jangan buka shortcut apa pun di flashdisk ini.</p></div></div>'+
+'<div class="tblwrap"><table><tr><th>Temuan</th><th>Keterangan</th><th>Status</th></tr>'+
+'<tr><td><b>Dokumen.lnk, Foto.lnk, +10 lainnya</b></td><td>Shortcut menjalankan virus, folder asli disembunyikan</td><td class="red"><b>VIRUS</b></td></tr>'+
+'<tr><td><b>update_flash.exe</b></td><td>Terdeteksi mesin ClamAV</td><td class="amber"><b>KARANTINA</b></td></tr>'+
+'<tr><td><b>34 file asli</b></td><td>Dokumen, Foto, dan Laporan</td><td class="green"><b>BISA PULIH</b></td></tr></table></div>'+
+'<div class="actions"><button class="btn danger">'+bi.broom+'Bersihkan &amp; Pulihkan File Saya</button><button class="btn">'+bi.lock+'Lihat Karantina</button><button class="btn">'+bi.x+'Abaikan</button></div>'},
+warn:{cls:'warn',gem:'#F59E0B',title:'PERLU PERHATIAN',sub:'Database virus sudah 6 hari',status:'<span class="dot" style="background:#F59E0B"></span>Perlu perhatian',threat:'Database belum diperbarui 6 hari',badge:'3',body:
+'<div class="alert warn"><div class="ic">'+icons.warn+'</div><div><b>Database virus belum diperbarui</b><p>Terakhir diperbarui 6 hari lalu. Proteksi USB tetap jalan, tapi virus baru mungkin belum dikenal. Hubungkan ke internet lalu perbarui.</p></div></div>'+
+'<fieldset><legend>Yang Perlu Dilakukan</legend>'+
+'<div class="chk"><span class="tx"><b>Update database virus</b><small>Ukuran unduhan kecil, sekitar 2 MB</small></span><span class="st"><button class="btn">'+bi.db+'Update Sekarang</button></span></div>'+
+'<div class="chk"><span class="tx"><b>Mesin scan lengkap · ClamAV</b><small>Belum terpasang, scan lengkap belum bisa dipakai</small></span><span class="st amber">BELUM ADA</span></div></fieldset>'+
+'<div class="actions"><button class="btn primary">'+bi.db+'Update Database</button><button class="btn">'+bi.clock+'Ingatkan Nanti</button></div>'},
+scan:{cls:'scan',gem:'#0284C7',title:'SEDANG MEMERIKSA',sub:'Flashdisk E:\\ · 68% selesai',status:'<span class="dot" style="background:#0284C7"></span>Sedang scan',threat:'Memeriksa 1.284 dari 1.891 file',badge:'3',body:
+'<div class="alert scan"><div class="ic">'+icons.scan+'</div><div><b>Memeriksa flashdisk E:\\ KINGSTON 16 GB</b><p>Jangan cabut dulu. File yang disembunyikan virus akan dimunculkan lagi setelah scan selesai.</p></div></div>'+
+'<div class="progress" id="prog"></div>'+
+'<p style="font-size:12.5px;color:#3F4A4D;margin:0 0 13px">68% · 1.284 dari 1.891 file · perkiraan 40 detik lagi</p>'+
+'<div class="actions"><button class="btn">'+bi.pause+'Jeda</button><button class="btn">'+bi.stop+'Berhenti</button></div>'}
+};
+function setState(k,btn){var s=states[k];
+document.getElementById('head').className='head '+s.cls;
+document.getElementById('gem').style.background=s.gem;
+document.getElementById('lamp-ic').innerHTML=icons[k];
+document.getElementById('lamp-title').textContent=s.title;
+document.getElementById('lamp-sub').textContent=s.sub;
+document.getElementById('body').innerHTML=s.body;
+document.getElementById('status-main').innerHTML=s.status;
+document.getElementById('status-threat').textContent=s.threat;
+document.getElementById('quar-badge').textContent=s.badge;
+document.querySelectorAll('.switch button').forEach(b=>b.classList.toggle('on',b===btn));
+var prog=document.getElementById('prog');if(prog){for(var i=0;i<24;i++){var e=document.createElement('i');if(i>=16)e.className='off';prog.appendChild(e);}}
+}
+setState('ok',document.querySelector('.switch button'));
+</script>

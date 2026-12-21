@@ -1,0 +1,61 @@
+{
+  "app": { "name": "JagaPC", "title": "JagaPC — Antivirus Lapisan Kedua", "tagline": "Antivirus lapisan kedua · Windows Defender tetap utama" },
+  "menu": { "file": "File", "scan": "Scan", "tools": "Tools", "help": "Bantuan" },
+  "tabs": { "home": "Beranda", "scan": "Scan", "quarantine": "Karantina", "office": "Kantor", "settings": "Pengaturan" },
+  "state": {
+    "ok": { "label": "Aman", "lamp": "TERLINDUNGI", "lampSub": "Semua proteksi aktif", "alertTitle": "Tidak ada ancaman ditemukan", "alertBody": "Scan terakhir kemarin bersih. Flashdisk dan unduhan tetap diperiksa otomatis.", "status": "Terlindungi", "threat": "3 ancaman diblokir minggu ini" },
+    "bad": { "label": "Ada Virus", "lamp": "VIRUS DITEMUKAN", "lampSub": "13 ancaman di flashdisk E:\\", "alertTitle": "Flashdisk E:\\ terinfeksi virus shortcut", "alertBody": "12 shortcut berbahaya dan 1 program asing ditemukan. 34 file aslimu disembunyikan virus dan bisa dipulihkan. Jangan buka shortcut apa pun di flashdisk ini.", "status": "Virus ditemukan", "threat": "13 ancaman menunggu dibersihkan" },
+    "warn": { "label": "Perlu Perhatian", "lamp": "PERLU PERHATIAN", "lampSub": "Database virus sudah 6 hari", "alertTitle": "Database virus belum diperbarui", "alertBody": "Terakhir diperbarui 6 hari lalu. Proteksi USB tetap jalan, tapi virus baru mungkin belum dikenal. Hubungkan ke internet lalu perbarui.", "status": "Perlu perhatian", "threat": "Database belum diperbarui 6 hari" },
+    "scan": { "label": "Sedang Scan", "lamp": "SEDANG MEMERIKSA", "lampSub": "Flashdisk E:\\ · 68% selesai", "alertTitle": "Memeriksa flashdisk E:\\ KINGSTON 16 GB", "alertBody": "Jangan cabut dulu. File yang disembunyikan virus akan dimunculkan lagi setelah scan selesai.", "status": "Sedang scan", "threat": "Memeriksa 1.284 dari 1.891 file" }
+  },
+  "protection": {
+    "legend": "Proteksi", "active": "AKTIF", "ready": "SIAP", "missing": "BELUM ADA",
+    "usb": "Proteksi USB", "usbSub": "Diperiksa begitu dicolok",
+    "download": "Proteksi unduhan", "downloadSub": "Dicek sebelum dibuka",
+    "copy": "Scan saat copy", "copySub": "File terinfeksi tidak ikut tersalin",
+    "engine": "Mesin scan lengkap · ClamAV", "engineReady": "Siap · mati saat santai, RAM bebas", "engineMissing": "Belum terpasang, scan lengkap belum bisa dipakai"
+  },
+  "actions": {
+    "scanUsb": "Scan Flashdisk", "scanQuick": "Scan Cepat PC", "updateDb": "Update Database",
+    "clean": "Bersihkan & Pulihkan File Saya", "viewQuarantine": "Lihat Karantina", "ignore": "Abaikan",
+    "updateNow": "Update Sekarang", "remindLater": "Ingatkan Nanti", "pause": "Jeda", "stop": "Berhenti",
+    "restore": "Kembalikan", "delete": "Hapus", "exportLog": "Ekspor Catatan",
+    "scanAll": "Scan Semua PC", "addPc": "Tambah PC", "downloadEngine": "Unduh & Aktifkan"
+  },
+  "scan": {
+    "progress": "68% · 1.284 dari 1.891 file · perkiraan 40 detik lagi",
+    "colFinding": "Temuan", "colDetail": "Keterangan", "colStatus": "Status", "colCount": "Jumlah",
+    "shortcutVirus": "12 virus shortcut", "shortcutDetail": "Folder asli disembunyikan, shortcut menjalankan virus",
+    "foreignProgram": "update_flash.exe", "foreignDetail": "Terdeteksi mesin ClamAV, sudah dikarantina",
+    "realFiles": "34 file asli", "realFilesDetail": "Dokumen, Foto, dan Laporan siap dipulihkan",
+    "virus": "VIRUS", "quarantined": "KARANTINA", "recoverable": "BISA PULIH",
+    "foundShortcut": "Virus shortcut", "foundForeign": "Program asing", "foundHidden": "File asli tersembunyi"
+  },
+  "quarantine": {
+    "title": "Karantina", "sub": "File terkunci dan tidak bisa jalan. Salah deteksi? Kembalikan saja.",
+    "colFile": "File", "colSource": "Sumber", "colAction": "Tindakan",
+    "srcUsb": "Flashdisk E:\\ · hari ini 10.02 · terdeteksi mesin ClamAV",
+    "srcApk": "Unduhan · kemarin · pencuri kode OTP", "srcMacro": "Email · 3 hari lalu · makro mencurigakan"
+  },
+  "office": {
+    "title": "Kantor — 12 PC", "sub": "Satu layar untuk semua PC. Peringatan masuk ke Telegram admin.",
+    "colPc": "PC", "colDetail": "Keterangan", "colStatus": "Status",
+    "cashier": "PC Kasir 1", "cashierDetail": "Scan kemarin bersih",
+    "admin": "PC Admin", "adminDetail": "Virus USB dibersihkan 09.47",
+    "cs": "PC CS 2", "csDetail": "Scan hari ini bersih",
+    "warehouse": "PC Gudang", "warehouseDetail": "Offline sejak kemarin",
+    "safe": "AMAN", "cleaned": "DIBERSIHKAN", "offline": "OFFLINE",
+    "price": "Paket Kantor Rp25.000 / PC / tahun · Bayar QRIS"
+  },
+  "settings": {
+    "title": "Pengaturan", "sub": "Semua diatur dari sini. Tidak perlu install apa pun sendiri.",
+    "language": "Bahasa", "languageSub": "Bahasa tampilan JagaPC",
+    "langSystem": "Ikuti sistem", "langId": "Bahasa Indonesia", "langEn": "English",
+    "general": "Umum", "autoUpdate": "Update database otomatis", "autoUpdateSub": "Hanya saat PC santai dan terhubung listrik",
+    "lightMode": "Mode ringan", "lightModeSub": "Untuk PC RAM kecil: scan cepat saja, tanpa mesin lengkap",
+    "engineNote": "Mesin hanya menyala saat scan lengkap, memakai sekitar 1,2 GB RAM, lalu mati sendiri setelah 5 menit tidak dipakai.",
+    "demoState": "Demo status (Phase 0)", "demoStateSub": "Ganti tampilan status untuk melihat empat keadaan."
+  },
+  "statusbar": { "database": "Database: terbaru · hari ini 09.41", "engine": "Mesin ClamAV: siap · 1.4.3" },
+  "todo": { "legend": "Yang Perlu Dilakukan", "updateDb": "Update database virus", "updateDbSub": "Ukuran unduhan kecil, sekitar 2 MB" }
+}
