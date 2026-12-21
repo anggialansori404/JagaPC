@@ -1,5 +1,6 @@
 // Scanner API surface is ahead of the UI wiring (Phase 3+ consume the
 // rest); dead-code lints would flag the not-yet-used parts.
+mod autostart;
 mod engine;
 #[allow(dead_code)]
 mod quarantine;
@@ -7,11 +8,13 @@ mod quarantine;
 mod scanner;
 mod sigpack;
 mod state;
+mod updater;
 mod usb;
+mod watcher;
 
 use quarantine::{AuditEntry, AuditLog, QuarantineItem, RestoreOutcome, Vault};
 use scanner::{CleanReport, CombinedHashes, Finding, Progress, ScanReport, Verdict};
-use state::{derive_state, PersistedState, ProtectionState, Settings};
+use state::{derive_state, DownloadMode, PersistedState, ProtectionState, Settings};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,6 +42,13 @@ struct AppState {
     /// Runtime engine status (downloading progress etc.).
     engine_status: Mutex<Option<engine::EngineStatus>>,
     daemon: engine::Daemon,
+    /// Downloads folder watched by the Phase 5 watcher thread.
+    download_dir: Mutex<Option<PathBuf>>,
+    /// Download findings awaiting the user's decision, by finding id.
+    pending_downloads: Mutex<HashMap<String, Finding>>,
+    /// (path, sha256) already checked by the watcher: never rescan
+    /// the same content at the same path twice.
+    checked_downloads: Mutex<std::collections::HashSet<(String, String)>>,
 }
 
 impl AppState {
@@ -53,6 +63,9 @@ impl AppState {
             pack_hashes: Mutex::new(None),
             engine_status: Mutex::new(None),
             daemon: engine::Daemon::new(),
+            download_dir: Mutex::new(None),
+            pending_downloads: Mutex::new(HashMap::new()),
+            checked_downloads: Mutex::new(std::collections::HashSet::new()),
         }
     }
     fn save(&self) {
@@ -112,6 +125,19 @@ impl AppState {
         }
     }
     fn protection(&self) -> (ProtectionState, &'static str) {
+        // A dangerous download awaiting a decision is Bad even if the
+        // last manual scan was clean; caution download -> Warn.
+        {
+            let pending = self.pending_downloads.lock().unwrap();
+            if pending.values().any(|f| f.verdict == Verdict::Berbahaya) {
+                return (ProtectionState::Bad, "download_danger");
+            }
+            if pending.values().any(|f| f.verdict == Verdict::HatiHati)
+                && !self.scanning.load(Ordering::Relaxed)
+            {
+                return (ProtectionState::Warn, "download_caution");
+            }
+        }
         let p = self.persisted.lock().unwrap();
         derive_state(
             self.scanning.load(Ordering::Relaxed),
@@ -132,6 +158,9 @@ struct AppStateView {
     quarantine_count: usize,
     pack: sigpack::PackInfo,
     engine: engine::EngineStatus,
+    /// Baked OTA channel: "debug" | "release" (build-time, immutable).
+    channel: String,
+    app_version: String,
 }
 
 fn view(state: &AppState) -> AppStateView {
@@ -146,6 +175,8 @@ fn view(state: &AppState) -> AppStateView {
         quarantine_count: state.vault().map(|v| v.count()).unwrap_or(0),
         pack: state.pack_info(),
         engine: state.engine_status(),
+        channel: updater::CHANNEL.to_string(),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
     }
 }
 
@@ -226,8 +257,14 @@ fn update_settings(
             "language": settings.language,
             "usb_protection": settings.usb_protection,
             "usb_mode": format!("{:?}", settings.usb_mode).to_lowercase(),
+            "download_mode": format!("{:?}", settings.download_mode).to_lowercase(),
+            "autostart": settings.autostart,
         }),
     );
+    let autostart_changed = state.persisted.lock().unwrap().settings.autostart != settings.autostart;
+    if autostart_changed {
+        let _ = autostart::set_autostart(settings.autostart);
+    }
     state.persisted.lock().unwrap().settings = settings;
     state.save();
     emit_state(&app);
@@ -476,6 +513,7 @@ fn quarantine_finding(
         .isolate(&finding, &source)
         .map_err(|e| e.to_string())?;
     state.last_findings.lock().unwrap().remove(&id);
+    state.pending_downloads.lock().unwrap().remove(&id);
     {
         let mut p = state.persisted.lock().unwrap();
         if let Some(last) = p.last_scan.as_mut() {
@@ -812,6 +850,291 @@ async fn deep_scan(
     Ok(report)
 }
 
+
+/// Payload for the "download-alert" event: the finding plus whether
+/// JagaPC already quarantined it (auto mode) or awaits a decision.
+#[derive(Clone, serde::Serialize)]
+struct DownloadAlert {
+    finding: Finding,
+    auto_quarantined: bool,
+}
+
+/// User chose "keep this file" on a download prompt.
+#[tauri::command]
+fn dismiss_download_alert(id: String, app: AppHandle, state: State<'_, Arc<AppState>>) {
+    state.pending_downloads.lock().unwrap().remove(&id);
+    state.audit_log("download_dismissed", serde_json::json!({"id": id}));
+    emit_state(&app);
+}
+
+/// Check one finished download: rules + hash pack, plus the ClamAV
+/// engine when installed AND the user enabled engine-on-download
+/// (default off — clamd costs ~1.2 GB RAM per start).
+fn check_download(app: &AppHandle, state: &Arc<AppState>, path: &Path, mode: DownloadMode) {
+    let findings = {
+        let pack_guard = state.pack_hashes.lock().unwrap();
+        let combined = CombinedHashes {
+            pack: pack_guard.as_ref(),
+        };
+        match scanner::scan_single_file(path, &combined) {
+            Ok(f) => f,
+            Err(_) => return, // vanished mid-check; nothing to do
+        }
+    };
+    // Dedupe by path+hash: same content never checked twice.
+    let sha = scanner::hash_file(path).ok().map(|h| h.sha256_hex());
+    if let Some(sha) = &sha {
+        let key = (path.to_string_lossy().into_owned(), sha.clone());
+        if !state.checked_downloads.lock().unwrap().insert(key) {
+            return;
+        }
+    }
+
+    let mut findings = findings;
+    let (engine_on, light) = {
+        let p = state.persisted.lock().unwrap();
+        (p.settings.engine_on_download, p.settings.light_mode)
+    };
+    if engine_on && !light && state.engine_status().state == "ready" {
+        if let Some(dir) = state.data_path() {
+            if let Ok(hits) = engine::deep_scan(&dir, &state.daemon, path, &mut |_| {}) {
+                for hit in hits {
+                    findings.push(Finding {
+                        id: format!(
+                            "{:x}",
+                            <sha2::Sha256 as sha2::Digest>::digest(
+                                format!("{}|clamav", hit.path).as_bytes()
+                            )
+                        )[..16]
+                            .to_string(),
+                        name: path
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
+                        path: hit.path.clone(),
+                        is_dir: false,
+                        size: std::fs::metadata(path).map(|m| m.len()).unwrap_or(0),
+                        verdict: Verdict::Berbahaya,
+                        rule_id: "clamav_engine".into(),
+                        reason_code: "reason.clamavFound".into(),
+                        action: scanner::Action::QuarantineLater,
+                        hidden: false,
+                        system: false,
+                        sha256: sha.clone(),
+                        detector: "clamav".into(),
+                        detail: Some(hit.signature.clone()),
+                    });
+                }
+            }
+        }
+    }
+
+    let verdict = scanner::worst_verdict(&findings);
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    state.audit_log(
+        "download_checked",
+        serde_json::json!({
+            "name": name,
+            "path": path.to_string_lossy(),
+            "verdict": format!("{verdict:?}").to_lowercase(),
+            "sha256": sha,
+        }),
+    );
+    // The finding the prompt acts on: the worst one.
+    let Some(worst) = findings
+        .iter()
+        .max_by_key(|f| match f.verdict {
+            Verdict::Berbahaya => 2,
+            Verdict::HatiHati => 1,
+            Verdict::Aman => 0,
+        })
+        .cloned()
+    else {
+        return; // Aman with no findings: silent audit only.
+    };
+
+    match watcher::route(verdict, mode) {
+        watcher::Route::Silent | watcher::Route::Ignore => {}
+        watcher::Route::AutoQuarantine => {
+            let item = state
+                .vault()
+                .and_then(|v| v.isolate(&worst, "download").map_err(|e| e.to_string()));
+            match item {
+                Ok(item) => {
+                    state.audit_log(
+                        "download_auto_quarantined",
+                        serde_json::json!({"name": item.name, "id": item.id, "path": item.original_path}),
+                    );
+                    show_main(app);
+                    let _ = app.emit(
+                        "download-alert",
+                        DownloadAlert {
+                            finding: worst,
+                            auto_quarantined: true,
+                        },
+                    );
+                    emit_state(app);
+                }
+                Err(_) => {
+                    // Isolation failed (file locked?): fall back to prompt.
+                    state
+                        .pending_downloads
+                        .lock()
+                        .unwrap()
+                        .insert(worst.id.clone(), worst.clone());
+                    state
+                        .last_findings
+                        .lock()
+                        .unwrap()
+                        .insert(worst.id.clone(), worst.clone());
+                    show_main(app);
+                    let _ = app.emit(
+                        "download-alert",
+                        DownloadAlert {
+                            finding: worst,
+                            auto_quarantined: false,
+                        },
+                    );
+                    emit_state(app);
+                }
+            }
+        }
+        watcher::Route::Prompt => {
+            state
+                .pending_downloads
+                .lock()
+                .unwrap()
+                .insert(worst.id.clone(), worst.clone());
+            state
+                .last_findings
+                .lock()
+                .unwrap()
+                .insert(worst.id.clone(), worst.clone());
+            show_main(app);
+            let _ = app.emit(
+                "download-alert",
+                DownloadAlert {
+                    finding: worst,
+                    auto_quarantined: false,
+                },
+            );
+            emit_state(app);
+        }
+    }
+}
+
+/// Download watcher: poll Downloads every 3s. Existing files are
+/// seeded as seen at startup; only genuinely new, size-stable files
+/// are checked. Respects Proteksi Unduhan toggle + download_mode.
+fn spawn_download_watch(app: AppHandle) {
+    std::thread::spawn(move || {
+        let mut tracker = watcher::DownloadTracker::new();
+        loop {
+            std::thread::sleep(Duration::from_secs(3));
+            let state = app.state::<Arc<AppState>>().inner().clone();
+            let (enabled, mode) = {
+                let p = state.persisted.lock().unwrap();
+                (p.settings.download_protection, p.settings.download_mode)
+            };
+            if !enabled || mode == DownloadMode::Off {
+                // Re-seed when re-enabled so files that arrived while
+                // off are not suddenly treated as new.
+                tracker = watcher::DownloadTracker::new();
+                continue;
+            }
+            let Some(dir) = state.download_dir.lock().unwrap().clone() else {
+                continue;
+            };
+            let snapshot = watcher::snapshot_dir(&dir);
+            if !tracker.is_seeded() {
+                tracker.seed(&snapshot);
+                continue;
+            }
+            for path in tracker.observe(&snapshot) {
+                check_download(&app, &state, &path, mode);
+            }
+        }
+    });
+}
+
+#[derive(Clone, serde::Serialize)]
+struct UpdateInfo {
+    version: String,
+    current_version: String,
+    notes: Option<String>,
+    date: Option<String>,
+    channel: String,
+}
+
+/// Check this build's OTA channel for a newer version. Never
+/// downloads anything: Sir's OTA rule is popup first, Download/Later,
+/// no auto-download.
+#[tauri::command]
+async fn check_app_update(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let updater = app
+        .updater_builder()
+        .endpoints(vec![updater::endpoint()
+            .parse()
+            .map_err(|e: url::ParseError| e.to_string())?])
+        .map_err(|e| e.to_string())?
+        .build()
+        .map_err(|e| e.to_string())?;
+    let update = updater.check().await.map_err(|e| e.to_string())?;
+    Ok(update.map(|u| UpdateInfo {
+        version: u.version.clone(),
+        current_version: u.current_version.clone(),
+        notes: u.body.clone(),
+        date: u.date.map(|d| d.to_string()),
+        channel: updater::CHANNEL.to_string(),
+    }))
+}
+
+/// Download + install the channel update (signature verified by the
+/// plugin against the embedded public key), progress via
+/// "update-progress" percent events, then restart.
+#[tauri::command]
+async fn install_app_update(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let updater = app
+        .updater_builder()
+        .endpoints(vec![updater::endpoint()
+            .parse()
+            .map_err(|e: url::ParseError| e.to_string())?])
+        .map_err(|e| e.to_string())?
+        .build()
+        .map_err(|e| e.to_string())?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("no update available")?;
+    state.audit_log(
+        "app_update_installing",
+        serde_json::json!({"version": update.version, "channel": updater::CHANNEL}),
+    );
+    let app2 = app.clone();
+    let mut downloaded: u64 = 0;
+    update
+        .download_and_install(
+            move |chunk, total| {
+                downloaded += chunk as u64;
+                let percent = total.and_then(|t| (downloaded * 100).checked_div(t));
+                let _ = app2.emit("update-progress", percent);
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    app.restart();
+}
+
 /// USB insertion watch: poll removable drives every 2s; on a new drive
 /// (and protection enabled + mode not Off) show the window and emit
 /// "usb-inserted" — the frontend prompts or auto-scans per usb_mode.
@@ -846,26 +1169,41 @@ fn spawn_usb_watch(app: AppHandle) {
 }
 
 
-/// Auto signature-pack check on start: at most daily, only when the
-/// auto-update setting is on. Failures are silent (offline is normal);
-/// the status bar keeps showing the honest installed version.
+/// Silent signature-pack updates: check shortly after start, then
+/// keep checking every 30 minutes while running; an actual download
+/// happens at most every 6 hours. Failures are silent (offline is
+/// normal); the status bar keeps showing the honest installed version.
 fn spawn_pack_auto_check(app: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(5));
-        let state = app.state::<Arc<AppState>>().inner().clone();
-        let (enabled, last_check) = {
-            let p = state.persisted.lock().unwrap();
-            (p.settings.auto_update, p.last_pack_check_unix)
-        };
-        if !enabled || now_unix().saturating_sub(last_check) < 24 * 3600 {
-            return;
-        }
-        let Some(dir) = state.data_path() else { return };
-        if sigpack::download_and_install(&dir, &mut |_, _| {}).is_ok() {
-            state.reload_pack();
-            state.persisted.lock().unwrap().last_pack_check_unix = now_unix();
-            state.save();
-            emit_state(&app);
+        loop {
+            let state = app.state::<Arc<AppState>>().inner().clone();
+            let (enabled, last_check) = {
+                let p = state.persisted.lock().unwrap();
+                (p.settings.auto_update, p.last_pack_check_unix)
+            };
+            if enabled && now_unix().saturating_sub(last_check) >= 6 * 3600 {
+                if let Some(dir) = state.data_path() {
+                    // Stamp the attempt first so a dead network does
+                    // not retry every 30 minutes forever.
+                    state.persisted.lock().unwrap().last_pack_check_unix = now_unix();
+                    state.save();
+                    if let Ok(manifest) = sigpack::download_and_install(&dir, &mut |_, _| {}) {
+                        state.reload_pack();
+                        state.audit_log(
+                            "pack_updated",
+                            serde_json::json!({
+                                "version": manifest.version,
+                                "total": manifest.counts.total,
+                                "signed": manifest.signed,
+                                "auto": true,
+                            }),
+                        );
+                        emit_state(&app);
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_secs(30 * 60));
         }
     });
 }
@@ -912,11 +1250,16 @@ pub fn run() {
             engine_install,
             engine_update_db,
             engine_remove,
-            deep_scan
+            deep_scan,
+            dismiss_download_alert,
+            check_app_update,
+            install_app_update
         ])
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app);
         }))
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_process::init())
         .setup(|app| {
             // Load persisted settings + last scan from app config dir.
             let state = app.state::<Arc<AppState>>();
@@ -928,6 +1271,21 @@ pub fn run() {
             if let Ok(dir) = app.path().app_data_dir() {
                 *state.data_dir.lock().unwrap() = Some(dir);
             }
+            if let Ok(dir) = app.path().download_dir() {
+                *state.download_dir.lock().unwrap() = Some(dir);
+            }
+            // Upgraders already know the app: no welcome screen.
+            {
+                let mut p = state.persisted.lock().unwrap();
+                if !p.settings.first_run_done && p.last_scan.is_some() {
+                    p.settings.first_run_done = true;
+                }
+            }
+            // Autostart default ON (resident guard); keep the Run key
+            // in sync with the setting on every launch.
+            let _ = autostart::set_autostart(
+                state.persisted.lock().unwrap().settings.autostart,
+            );
             let (protection, _) = state.protection();
             let lang = state.persisted.lock().unwrap().settings.language.clone();
             let (open, quick, quit, tooltip) = tray_labels(&lang, protection);
@@ -961,6 +1319,7 @@ pub fn run() {
                 .build(app)?;
             state.reload_pack();
             spawn_usb_watch(app.handle().clone());
+            spawn_download_watch(app.handle().clone());
             spawn_pack_auto_check(app.handle().clone());
             spawn_daemon_reaper(app.handle().clone());
             Ok(())

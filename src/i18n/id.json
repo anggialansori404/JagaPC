@@ -63,7 +63,7 @@
     "usb": "Proteksi USB",
     "usbSub": "Flashdisk diperiksa begitu dicolok",
     "download": "Proteksi unduhan",
-    "downloadSub": "Watcher unduhan menyusul di tahap berikutnya",
+    "downloadSub": "File baru di folder Unduhan dicek sebelum dibuka",
     "copy": "Scan saat copy",
     "copySub": "Scan saat copy menyusul setelah MVP",
     "engine": "Mesin scan lengkap · ClamAV",
@@ -180,7 +180,28 @@
     "usbModeSub": "Apa yang JagaPC lakukan begitu flashdisk terdeteksi",
     "usbAsk": "Tanya dulu",
     "usbAuto": "Scan otomatis",
-    "usbOff": "Mati"
+    "usbOff": "Mati",
+    "download": "Unduhan",
+    "downloadMode": "Saat file baru selesai diunduh",
+    "downloadModeSub": "Apa yang JagaPC lakukan begitu unduhan selesai",
+    "downloadAsk": "Tanya dulu",
+    "downloadAuto": "Karantina otomatis jika berbahaya",
+    "downloadOff": "Mati",
+    "engineOnDownload": "Cek juga dengan mesin ClamAV",
+    "engineOnDownloadSub": "Hanya jika mesin terpasang. Menyalakan mesin memakai sekitar 1,2 GB RAM.",
+    "autostart": "Jalan saat Windows nyala",
+    "autostartSub": "JagaPC berjaga di tray sejak kamu masuk Windows",
+    "about": "Tentang",
+    "versionLine": "JagaPC versi {version} · saluran {channel}",
+    "channelDebug": "debug (uji)",
+    "channelRelease": "rilis",
+    "checkUpdate": "Cek Update Aplikasi",
+    "checkingUpdate": "Memeriksa update…",
+    "updateAvailable": "Ada versi baru: {version}",
+    "updateUpToDate": "Sudah versi terbaru.",
+    "updateError": "Belum bisa memeriksa update: {message}",
+    "updateDownloading": "Mengunduh update… {percent}%",
+    "updateInstalling": "Memasang update, JagaPC akan mulai ulang…"
   },
   "statusbar": {
     "database": "Database: bawaan · paket tanda tangan menyusul",
@@ -255,7 +276,11 @@
     "scanCancelled": "Scan terakhir dibatalkan",
     "scanCancelledDetail": "Pemeriksaan belum selesai, jadi belum bisa dibilang aman. Jalankan scan lagi sampai tuntas.",
     "databaseStale": "Database virus sudah lama",
-    "databaseStaleDetail": "Paket tanda tangan terakhir diperbarui lebih dari 7 hari lalu. Tekan Update Database untuk memperbarui."
+    "databaseStaleDetail": "Paket tanda tangan terakhir diperbarui lebih dari 7 hari lalu. Tekan Update Database untuk memperbarui.",
+    "downloadDanger": "Ada unduhan berbahaya",
+    "downloadDangerDetail": "File unduhan berbahaya menunggu keputusanmu. Karantina file itu supaya tidak bisa jalan.",
+    "downloadCaution": "Ada unduhan perlu hati-hati",
+    "downloadCautionDetail": "File unduhan yang belum dikenal menunggu keputusanmu."
   },
   "usbPrompt": {
     "title": "Flashdisk terdeteksi: {drive}",
@@ -277,7 +302,11 @@
     "engine_installed": "Mesin ClamAV dipasang",
     "engine_db_updated": "Database mesin diperbarui",
     "engine_removed": "Mesin ClamAV dihapus",
-    "deep_scan_finished": "Scan lengkap selesai"
+    "deep_scan_finished": "Scan lengkap selesai",
+    "download_checked": "Unduhan diperiksa",
+    "download_auto_quarantined": "Unduhan berbahaya dikarantina otomatis",
+    "download_dismissed": "Peringatan unduhan diabaikan",
+    "app_update_installing": "Update aplikasi dipasang"
   },
   "database": {
     "updated": "Database diperbarui: versi {version}, {count} tanda tangan.",
@@ -291,5 +320,19 @@
     "removed": "Mesin ClamAV (salinan JagaPC) dihapus.",
     "dbUpdated": "Database mesin diperbarui.",
     "confirmRemove": "Hapus mesin ClamAV salinan JagaPC? Database mesin ikut terhapus."
+  },
+  "downloadAlert": {
+    "titleDanger": "Unduhan berbahaya: {name}",
+    "titleCaution": "Unduhan perlu hati-hati: {name}",
+    "bodyDanger": "Jangan dibuka. Masukkan ke karantina supaya tidak bisa jalan.",
+    "bodyCaution": "File ini belum dikenal atau mencurigakan. Kalau tidak yakin dari mana asalnya, karantina saja.",
+    "autoQuarantined": "{name} berbahaya dan sudah dimasukkan ke karantina otomatis.",
+    "quarantineNow": "Karantina Sekarang",
+    "keepFile": "Simpan File Ini"
+  },
+  "welcome": {
+    "title": "Selamat datang di JagaPC",
+    "body": "JagaPC adalah antivirus lapisan kedua: flashdisk dan file unduhan diperiksa sebelum sempat jalan, sementara Windows Defender tetap antivirus utama. JagaPC berjaga di tray dan jalan otomatis saat Windows nyala — bisa diubah di Pengaturan.",
+    "start": "Mulai Berjaga"
   }
 }

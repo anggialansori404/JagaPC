@@ -20,17 +20,39 @@ pub enum UsbMode {
     Off,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum DownloadMode {
+    /// Prompt with verdict + reasons; user decides (default).
+    #[default]
+    Ask,
+    /// Danger quarantined immediately; caution still prompts.
+    AutoQuarantine,
+    /// Watcher does nothing.
+    Off,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub usb_protection: bool,
     pub usb_mode: UsbMode,
-    /// Toggle persisted now; the watcher itself lands in Phase 5.
     pub download_protection: bool,
+    pub download_mode: DownloadMode,
+    /// Also run the ClamAV engine on new downloads (only when the
+    /// engine is installed). Default off: starting clamd costs
+    /// ~1.2 GB RAM, too heavy to surprise anyone with per download.
+    pub engine_on_download: bool,
     /// Toggle persisted now; scan-while-copy is post-MVP.
     pub copy_protection: bool,
     pub auto_update: bool,
     pub light_mode: bool,
+    /// Run at Windows logon (HKCU Run key). Default ON: a resident
+    /// guard that is not running protects nothing; toggle in
+    /// Pengaturan ("Jalan saat Windows nyala").
+    pub autostart: bool,
+    /// First-run welcome shown + acknowledged.
+    pub first_run_done: bool,
     /// "system" | "id" | "en" — mirrors the frontend language pref so
     /// the tray menu can speak the same language as the UI.
     pub language: String,
@@ -42,9 +64,13 @@ impl Default for Settings {
             usb_protection: true,
             usb_mode: UsbMode::Ask,
             download_protection: true,
+            download_mode: DownloadMode::Ask,
+            engine_on_download: false,
             copy_protection: true,
             auto_update: true,
             light_mode: false,
+            autostart: true,
+            first_run_done: false,
             language: "system".into(),
         }
     }

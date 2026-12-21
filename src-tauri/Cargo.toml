@@ -1,6 +1,6 @@
 [package]
 name = "jagapc"
-version = "0.5.0"
+version = "0.6.0"
 description = "JagaPC — second-layer antivirus for Indonesian PCs"
 authors = ["Anggi Al Ansori"]
 edition = "2021"
@@ -15,6 +15,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
@@ -23,10 +25,11 @@ md-5 = "0.10"
 ed25519-dalek = "2"
 base64 = "0.22"
 ureq = { version = "2", features = ["rustls", "gzip"] }
+url = "2"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_WindowsProgramming"] }
+windows-sys = { version = "0.59", features = ["Win32_Storage_FileSystem", "Win32_Foundation", "Win32_System_WindowsProgramming", "Win32_System_Registry"] }
 
 [profile.release]
 panic = "abort"

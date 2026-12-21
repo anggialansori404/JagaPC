@@ -63,7 +63,7 @@
     "usb": "USB protection",
     "usbSub": "Flash drives checked as soon as plugged in",
     "download": "Download protection",
-    "downloadSub": "Download watcher arrives in a later phase",
+    "downloadSub": "New files in Downloads are checked before you open them",
     "copy": "Scan while copying",
     "copySub": "Scan-while-copy arrives after the MVP",
     "engine": "Full scan engine · ClamAV",
@@ -180,7 +180,28 @@
     "usbModeSub": "What JagaPC does as soon as a flash drive is detected",
     "usbAsk": "Ask first",
     "usbAuto": "Scan automatically",
-    "usbOff": "Off"
+    "usbOff": "Off",
+    "download": "Downloads",
+    "downloadMode": "When a new download finishes",
+    "downloadModeSub": "What JagaPC does as soon as a download completes",
+    "downloadAsk": "Ask first",
+    "downloadAuto": "Auto-quarantine if dangerous",
+    "downloadOff": "Off",
+    "engineOnDownload": "Also check with the ClamAV engine",
+    "engineOnDownloadSub": "Only if the engine is installed. Starting it uses about 1.2 GB RAM.",
+    "autostart": "Run when Windows starts",
+    "autostartSub": "JagaPC guards from the tray as soon as you sign in",
+    "about": "About",
+    "versionLine": "JagaPC version {version} · {channel} channel",
+    "channelDebug": "debug (testing)",
+    "channelRelease": "release",
+    "checkUpdate": "Check for App Update",
+    "checkingUpdate": "Checking for updates…",
+    "updateAvailable": "New version available: {version}",
+    "updateUpToDate": "Already on the latest version.",
+    "updateError": "Could not check for updates yet: {message}",
+    "updateDownloading": "Downloading update… {percent}%",
+    "updateInstalling": "Installing update, JagaPC will restart…"
   },
   "statusbar": {
     "database": "Database: built-in · signature pack coming",
@@ -255,7 +276,11 @@
     "scanCancelled": "Last scan was cancelled",
     "scanCancelledDetail": "The check did not finish, so it cannot be called safe yet. Run the scan again to completion.",
     "databaseStale": "Virus database is old",
-    "databaseStaleDetail": "The signature pack was last updated more than 7 days ago. Press Update Database to refresh it."
+    "databaseStaleDetail": "The signature pack was last updated more than 7 days ago. Press Update Database to refresh it.",
+    "downloadDanger": "A dangerous download is waiting",
+    "downloadDangerDetail": "A dangerous downloaded file is waiting for your decision. Quarantine it so it cannot run.",
+    "downloadCaution": "A download needs caution",
+    "downloadCautionDetail": "An unrecognized downloaded file is waiting for your decision."
   },
   "usbPrompt": {
     "title": "Flash drive detected: {drive}",
@@ -277,7 +302,11 @@
     "engine_installed": "ClamAV engine installed",
     "engine_db_updated": "Engine database updated",
     "engine_removed": "ClamAV engine removed",
-    "deep_scan_finished": "Deep scan finished"
+    "deep_scan_finished": "Deep scan finished",
+    "download_checked": "Download checked",
+    "download_auto_quarantined": "Dangerous download auto-quarantined",
+    "download_dismissed": "Download warning dismissed",
+    "app_update_installing": "App update installed"
   },
   "database": {
     "updated": "Database updated: version {version}, {count} signatures.",
@@ -291,5 +320,19 @@
     "removed": "ClamAV engine (JagaPC copy) removed.",
     "dbUpdated": "Engine database updated.",
     "confirmRemove": "Remove JagaPC's ClamAV engine copy? Its database will be deleted too."
+  },
+  "downloadAlert": {
+    "titleDanger": "Dangerous download: {name}",
+    "titleCaution": "Download needs caution: {name}",
+    "bodyDanger": "Do not open it. Put it in quarantine so it cannot run.",
+    "bodyCaution": "This file is unrecognized or suspicious. If you are not sure where it came from, quarantine it.",
+    "autoQuarantined": "{name} is dangerous and was moved to quarantine automatically.",
+    "quarantineNow": "Quarantine Now",
+    "keepFile": "Keep This File"
+  },
+  "welcome": {
+    "title": "Welcome to JagaPC",
+    "body": "JagaPC is a second-layer antivirus: flash drives and downloads are checked before they can run, while Windows Defender stays your main antivirus. JagaPC guards from the tray and starts with Windows — changeable in Settings.",
+    "start": "Start Guarding"
   }
 }

@@ -7,6 +7,7 @@ import { BtnIcon, LampIcon } from "./icons";
 type Tab = "home" | "scan" | "quarantine" | "office" | "settings";
 type StateKey = "ok" | "bad" | "warn" | "scan";
 type UsbMode = "ask" | "auto" | "off";
+type DownloadMode = "ask" | "auto_quarantine" | "off";
 const TABS: Tab[] = ["home", "scan", "quarantine", "office", "settings"];
 const DOT: Record<StateKey, string> = { ok: "#16A34A", bad: "#DC2626", warn: "#F59E0B", scan: "#0284C7" };
 
@@ -35,7 +36,14 @@ interface QuarantineItem { id: string; original_path: string; name: string; size
 interface AuditEntry { ts_unix: number; event: string; detail: Record<string, unknown> }
 interface Settings {
   usb_protection: boolean; usb_mode: UsbMode; download_protection: boolean;
-  copy_protection: boolean; auto_update: boolean; light_mode: boolean; language: string;
+  download_mode: DownloadMode; engine_on_download: boolean;
+  copy_protection: boolean; auto_update: boolean; light_mode: boolean;
+  autostart: boolean; first_run_done: boolean; language: string;
+}
+interface DownloadAlert { finding: Finding; auto_quarantined: boolean }
+interface UpdateInfo {
+  version: string; current_version: string; notes: string | null;
+  date: string | null; channel: string;
 }
 interface LastScan {
   root: string; kind: string; finished_at_unix: number; scanned_files: number;
@@ -46,6 +54,7 @@ interface AppStateView {
   settings: Settings; last_scan: LastScan | null;
   state: StateKey; state_reason: string; scanning: boolean; quarantine_count: number;
   pack: PackInfo; engine: EngineStatus;
+  channel: string; app_version: string;
 }
 interface Progress { scanned_files: number; scanned_dirs: number; findings: number; current_path: string }
 interface Drive { path: string; label: string }
@@ -73,6 +82,10 @@ export default function App() {
   const [dbMsg, setDbMsg] = useState<string | null>(null);
   const [engineMsg, setEngineMsg] = useState<string | null>(null);
   const [deepStage, setDeepStage] = useState<string | null>(null);
+  const [downloadAlert, setDownloadAlert] = useState<DownloadAlert | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
+  const [updatePercent, setUpdatePercent] = useState<number | null>(null);
   const locale = resolveLocale(pref);
   const t = useMemo(() => messages[locale], [locale]);
   const state: StateKey = scanning ? "scan" : appState?.state ?? "warn";
@@ -125,12 +138,18 @@ export default function App() {
 
   useEffect(() => {
     void refreshState();
+    // OTA check on start: prompt only, never auto-download.
+    invoke<UpdateInfo | null>("check_app_update")
+      .then((u) => { if (u) setUpdateInfo(u); })
+      .catch(() => { /* offline / no release yet: stay silent */ });
     const unlisteners: Array<Promise<() => void>> = [
       listen<AppStateView>("app-state", (e) => setAppState(e.payload)),
       listen<Progress>("scan-progress", (e) => setProgress(e.payload)),
       listen<number | null>("pack-progress", (e) => setPackPercent(e.payload)),
       listen<string>("deep-scan-stage", (e) => setDeepStage(e.payload)),
       listen("tray-quick-scan", () => { void runScanCommand("scan_quick", {}); }),
+      listen<DownloadAlert>("download-alert", (e) => setDownloadAlert(e.payload)),
+      listen<number | null>("update-progress", (e) => setUpdatePercent(e.payload)),
       listen<Drive>("usb-inserted", (e) => {
         // Mode is enforced backend-side too; here we prompt or auto-scan.
         const mode = settingsRef.current?.usb_mode ?? "ask";
@@ -246,6 +265,44 @@ export default function App() {
       await runScanCommand("deep_scan", { path: scanPath.trim() });
     } finally { setDeepStage(null); }
   };
+  const quarantineDownload = async () => {
+    if (!downloadAlert) return;
+    const f = downloadAlert.finding;
+    setDownloadAlert(null);
+    try {
+      await invoke("quarantine_finding", { id: f.id });
+      setCleanMsg(fmt(t.scanReal.quarantinedItem, { name: f.name }));
+      void refreshState(); void refreshVault();
+    } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+  };
+  const keepDownload = async () => {
+    if (!downloadAlert) return;
+    const id = downloadAlert.finding.id;
+    setDownloadAlert(null);
+    try { await invoke("dismiss_download_alert", { id }); } catch { /* dev */ }
+    void refreshState();
+  };
+  const checkUpdate = async () => {
+    setUpdateMsg(t.settings.checkingUpdate);
+    try {
+      const u = await invoke<UpdateInfo | null>("check_app_update");
+      if (u) { setUpdateInfo(u); setUpdateMsg(null); }
+      else setUpdateMsg(t.settings.updateUpToDate);
+    } catch (e) {
+      setUpdateMsg(fmt(t.settings.updateError, { message: String(e) }));
+    }
+  };
+  const installUpdate = async () => {
+    setUpdatePercent(0);
+    setUpdateMsg(null);
+    try {
+      await invoke("install_app_update"); // restarts the app on success
+      setUpdateMsg(t.settings.updateInstalling);
+    } catch (e) {
+      setUpdatePercent(null);
+      setUpdateMsg(fmt(t.settings.updateError, { message: String(e) }));
+    }
+  };
   const fmtDate = (unix: number) =>
     new Intl.DateTimeFormat(locale === "id" ? "id-ID" : "en-GB",
       { dateStyle: "medium", timeStyle: "short" }).format(new Date(unix * 1000));
@@ -264,6 +321,8 @@ export default function App() {
         detail: fmt(t.warnReason.cautionFoundDetail, { caution }),
       };
       case "scan_cancelled": return { reason: t.warnReason.scanCancelled, detail: t.warnReason.scanCancelledDetail };
+      case "download_danger": return { reason: t.warnReason.downloadDanger, detail: t.warnReason.downloadDangerDetail };
+      case "download_caution": return { reason: t.warnReason.downloadCaution, detail: t.warnReason.downloadCautionDetail };
       case "database_stale": return { reason: t.warnReason.databaseStale, detail: t.warnReason.databaseStaleDetail };
       default: return { reason: t.warnReason.neverScanned, detail: t.warnReason.neverScannedDetail };
     }
@@ -379,6 +438,75 @@ export default function App() {
       </div>
 
       <div className="body">
+        {settings && !settings.first_run_done && (
+          <div className="alert ok">
+            <div className="ic"><LampIcon state="ok" /></div>
+            <div>
+              <b>{t.welcome.title}</b>
+              <p>{t.welcome.body}</p>
+              <div className="actions" style={{ marginTop: 8 }}>
+                <button className="btn primary"
+                  onClick={() => void updateSettings({ first_run_done: true })}>
+                  {t.welcome.start}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {downloadAlert && (
+          <div className={`alert ${downloadAlert.finding.verdict === "berbahaya" ? "bad" : "warn"}`}>
+            <div className="ic"><LampIcon state={downloadAlert.finding.verdict === "berbahaya" ? "bad" : "warn"} /></div>
+            <div>
+              <b>{downloadAlert.auto_quarantined
+                ? fmt(t.downloadAlert.autoQuarantined, { name: downloadAlert.finding.name })
+                : fmt(downloadAlert.finding.verdict === "berbahaya"
+                    ? t.downloadAlert.titleDanger : t.downloadAlert.titleCaution,
+                    { name: downloadAlert.finding.name })}</b>
+              <p>{reasonText(downloadAlert.finding.reason_code)}
+                {downloadAlert.finding.detail && <> · {downloadAlert.finding.detail}</>}
+                <br />{downloadAlert.auto_quarantined
+                  ? downloadAlert.finding.path
+                  : downloadAlert.finding.verdict === "berbahaya"
+                    ? t.downloadAlert.bodyDanger : t.downloadAlert.bodyCaution}</p>
+              <div className="actions" style={{ marginTop: 8 }}>
+                {downloadAlert.auto_quarantined ? (<>
+                  <button className="btn" onClick={() => { setDownloadAlert(null); setTab("quarantine"); }}>
+                    <BtnIcon name="lock" />{t.actions.viewQuarantine}
+                  </button>
+                  <button className="btn" onClick={() => setDownloadAlert(null)}>{t.quarantine.confirmYes}</button>
+                </>) : (<>
+                  <button className="btn danger" onClick={() => void quarantineDownload()}>
+                    <BtnIcon name="lock" />{t.downloadAlert.quarantineNow}
+                  </button>
+                  <button className="btn" onClick={() => void keepDownload()}>
+                    {t.downloadAlert.keepFile}
+                  </button>
+                </>)}
+              </div>
+            </div>
+          </div>
+        )}
+        {updateInfo && (
+          <div className="alert warn">
+            <div className="ic"><LampIcon state="warn" /></div>
+            <div>
+              <b>{fmt(t.settings.updateAvailable, { version: updateInfo.version })}</b>
+              {updateInfo.notes && <p>{updateInfo.notes}</p>}
+              {updatePercent !== null && (
+                <p>{fmt(t.settings.updateDownloading, { percent: updatePercent })}</p>)}
+              <div className="actions" style={{ marginTop: 8 }}>
+                <button className="btn primary" disabled={updatePercent !== null}
+                  onClick={() => void installUpdate()}>
+                  <BtnIcon name="db" />{t.actions.updateNow}
+                </button>
+                <button className="btn" disabled={updatePercent !== null}
+                  onClick={() => setUpdateInfo(null)}>
+                  <BtnIcon name="clock" />{t.actions.remindLater}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {usbPrompt && (
           <div className="alert warn">
             <div className="ic"><LampIcon state="warn" /></div>
@@ -425,7 +553,10 @@ export default function App() {
                 <input type="checkbox" checked={settings?.download_protection ?? true}
                   onChange={(e) => void updateSettings({ download_protection: e.target.checked })} />
                 <span className="tx"><b>{t.protection.download}</b><small>{t.protection.downloadSub}</small></span>
-                <span className="st amber">{t.protection.later}</span></label>
+                <span className={`st ${settings?.download_protection && settings?.download_mode !== "off" ? "green" : "red"}`}>
+                  {settings?.download_protection && settings?.download_mode !== "off"
+                    ? t.protection.active : t.protection.off}
+                </span></label>
               <label className="chk">
                 <input type="checkbox" checked={settings?.copy_protection ?? true}
                   onChange={(e) => void updateSettings({ copy_protection: e.target.checked })} />
@@ -612,6 +743,20 @@ export default function App() {
                 </select>
               </span></div>
           </fieldset>
+          <fieldset><legend>{t.settings.download}</legend>
+            <div className="chk"><span className="tx"><b>{t.settings.downloadMode}</b><small>{t.settings.downloadModeSub}</small></span>
+              <span className="st">
+                <select value={settings?.download_mode ?? "ask"}
+                  onChange={(e) => void updateSettings({ download_mode: e.target.value as DownloadMode })}>
+                  <option value="ask">{t.settings.downloadAsk}</option>
+                  <option value="auto_quarantine">{t.settings.downloadAuto}</option>
+                  <option value="off">{t.settings.downloadOff}</option>
+                </select>
+              </span></div>
+            <label className="chk"><input type="checkbox" checked={settings?.engine_on_download ?? false}
+              onChange={(e) => void updateSettings({ engine_on_download: e.target.checked })} />
+              <span className="tx"><b>{t.settings.engineOnDownload}</b><small>{t.settings.engineOnDownloadSub}</small></span></label>
+          </fieldset>
           <fieldset><legend>{t.protection.engine}</legend>
             <div className="chk"><span className="tx"><b>{t.protection.engine}</b><small>{engineSub()}</small></span>
               <span className="st"><span className="actions">
@@ -637,9 +782,21 @@ export default function App() {
             <label className="chk"><input type="checkbox" checked={settings?.auto_update ?? true}
               onChange={(e) => void updateSettings({ auto_update: e.target.checked })} />
               <span className="tx"><b>{t.settings.autoUpdate}</b><small>{t.settings.autoUpdateSub}</small></span></label>
+            <label className="chk"><input type="checkbox" checked={settings?.autostart ?? true}
+              onChange={(e) => void updateSettings({ autostart: e.target.checked })} />
+              <span className="tx"><b>{t.settings.autostart}</b><small>{t.settings.autostartSub}</small></span></label>
             <label className="chk"><input type="checkbox" checked={settings?.light_mode ?? false}
               onChange={(e) => void updateSettings({ light_mode: e.target.checked })} />
               <span className="tx"><b>{t.settings.lightMode}</b><small>{t.settings.lightModeSub}</small></span></label>
+          </fieldset>
+          <fieldset><legend>{t.settings.about}</legend>
+            <div className="chk"><span className="tx"><b>{fmt(t.settings.versionLine, {
+              version: appState?.app_version ?? "",
+              channel: appState?.channel === "debug" ? t.settings.channelDebug : t.settings.channelRelease,
+            })}</b></span>
+              <span className="st"><button className="btn" onClick={() => void checkUpdate()}>
+                <BtnIcon name="db" />{t.settings.checkUpdate}</button></span></div>
+            {updateMsg && <div className="chk"><span className="tx"><small>{updateMsg}</small></span></div>}
           </fieldset>
           <p className="note">{t.settings.engineNote}</p>
         </>)}

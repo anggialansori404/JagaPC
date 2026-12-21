@@ -99,8 +99,8 @@ free of libclamav code. Client stays proprietary.
 | 1 | Scanner core: walk, local rules, unhide/restore, unit tests with synthetic fixtures | 5–7 | ✅ done 21 Dec 2026: scanner module (walker, shortcut-worm/autorun/double-ext/script-dropper/temp-exec/doc-name/unknown rules, verdicts + i18n reason codes, SHA-256 hash stub w/ EICAR, unhide/restore dry-run+apply), scan_path/clean_findings commands, Scan tab wired to real results, 10 unit tests, v0.2.0 |
 | 2 | UI shell per DESIGN.md (classic locked): Beranda, Scan, Karantina, Kantor, Pengaturan; tray + USB watch; i18n id/en, follow-system + manual picker | 5–6 | ✅ done 21 Dec 2026: USB insertion watch (2s removable-drive poll, Ask/Auto/Off + Proteksi USB toggle), Beranda wired to real persisted state (demo picker removed; honest "Database: bawaan" / engine belum terpasang), quick scan (Downloads+Desktop+Startup) + flashdisk scan with progress events + cancel, tray tooltip/menu reflect state+language, settings+last-scan JSON persistence, 15 unit tests, v0.3.0 |
 | 3 | Quarantine vault + history/audit export | 2–3 | ✅ done 21 Dec 2026: vault in app data (randomized .jagaq names, metadata JSON index atomic + corrupt fallback, copy+hash-verify+delete cross-volume, restore w/ occupied-target suffix, delete behind confirm), clean flow unhides + auto-quarantines danger (Bad clears), caution per-item Karantina button, Karantina tab wired to vault (badge = vault count), append-only audit JSONL + CSV export to Downloads + Catatan Terakhir list, 20 unit tests, v0.4.0 |
-| 4 | Signature pack pipeline: ClamAV hash extraction, signing, publish; client pack update + matching | 3–4 |
-| 5 | Download watcher, silent updates, NSIS installer, signed OTA | 3–4 |
+| 4 | Signature pack pipeline: ClamAV hash extraction, signing, publish; client pack update + matching | 3–4 | ✅ done 21 Dec 2026: daily sigpack pipeline (~540k hashes, rolling `sigpack` release, ed25519 when secret set), client verified pack install + matching, optional managed ClamAV engine + deep scan, v0.5.0 |
+| 5 | Download watcher, silent updates, NSIS installer, signed OTA | 3–4 | ✅ done 21 Dec 2026: download watcher (3s poll, size-stable, partial-ext ignore, Tanya/Auto-karantina/Mati, optional engine check), sigpack silent check ≤6h, two-channel signed OTA (debug/release), NSIS polish + autostart default on, first-run welcome, v0.6.0 |
 | 6 | Hardening: false-positive pass, perf on low-end PC, beta with 5–10 users | 4–5 |
 
 Total MVP: ~23–31 focused days (~4–5 weeks part-time). No server to operate.
@@ -236,3 +236,39 @@ User never installs ClamAV manually. In Pengaturan: "Mesin scan lengkap
 - GPL hygiene: clamd/freshclam run as separate processes; no libclamav
   linking. Licensing: verify ClamAV database redistribution terms
   before any commercial release.
+
+## Phase 5 — download watcher + silent updates + OTA (v0.6.0, 21 Dec 2026)
+- Download watcher: polls Downloads every 3s (polling chosen over
+  `notify` for identical behavior everywhere), seeds existing files as
+  seen, ignores partial extensions (.crdownload/.part/.tmp/...), waits
+  for size+mtime stable across 2 checks, dedupes by path+SHA-256.
+  Verdict routing: Aman = silent audit only; Hati-hati = prompt with
+  reasons; Berbahaya = prompt (Tanya, default) or immediate quarantine
+  (Auto-karantina setting). Optional engine check per download is a
+  separate toggle, default off (~1.2 GB clamd start). Pending danger
+  download forces Bad state until quarantined or explicitly kept.
+- Silent updates: signature pack auto-check on start + every 30 min
+  while running, actual download at most every 6h, quiet status.
+- App OTA, **two signer-matched channels** (Sir's standing pattern):
+  channel baked at build time via `JAGAPC_CHANNEL` (build.rs), shown
+  in Pengaturan → Tentang, not switchable in-app. Debug builds (CI
+  main push, version `<base>-debug.<run_number>`) update only from the
+  rolling `debug` prerelease `latest.json`; release builds (v* tags)
+  only from `releases/latest/download/latest.json` (GitHub latest
+  skips prereleases). Same updater keypair both channels — public key
+  in tauri.conf.json, private key OUTSIDE repo
+  (`~/workspace/.jagapc-updater.key` on Sir's VM, no password) and must
+  be added by Sir as `TAURI_SIGNING_PRIVATE_KEY` repo secret. Until
+  then workflows sign with an ephemeral dev key and label it; OTA
+  verification will fail honestly rather than install unsigned.
+  In-app: check on start + Pengaturan button, classic prompt with
+  notes, Download/Later, never auto-download; progress, install,
+  restart. Signature verified by tauri-plugin-updater.
+- NSIS polish: icon B installer/uninstaller icon, header + sidebar
+  bitmaps, Start Menu folder, per-user install confirmed, publisher/
+  descriptions. Autostart default ON (HKCU Run key, no admin) with
+  Pengaturan toggle "Jalan saat Windows nyala". First-run welcome
+  (upgraders with a prior scan skip it).
+- Secrets Sir must add: `SIGPACK_SIGNING_KEY` (Phase 4, still pending)
+  and `TAURI_SIGNING_PRIVATE_KEY` (Phase 5; password secret only if a
+  password is ever set — current key has none).

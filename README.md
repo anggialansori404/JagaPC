@@ -11,6 +11,16 @@ signed signature-pack and app-update downloads.
 
 ## Status
 
+Phase 5 (v0.6.0): download watcher (Downloads polled every 3s,
+size-stable + partial-extension aware, Ask/Auto-quarantine/Off modes,
+optional ClamAV check per download), silent signature-pack updates
+(at most every 6h), two-channel signed OTA (debug builds update only
+from the rolling `debug` prerelease, release builds only from v*
+releases; same updater keypair, channel baked at build time and shown
+in Pengaturan → Tentang; prompt-first, never auto-download), NSIS
+polish (icon/header/sidebar, per-user), autostart default on with a
+settings toggle, first-run welcome.
+
 Phase 4 (v0.5.0): signature pack + optional ClamAV engine, per Sir's
 21 Dec decision. A scheduled GitHub Actions job builds a hash pack
 (~540k md5/sha1/sha256 hashes extracted from the official ClamAV
@@ -90,7 +100,11 @@ npm run tauri build  # Windows NSIS installer (on Windows)
   repo secret is set; without it, publishes a clearly-labelled
   unsigned dev pack (`"signed": false` in the manifest, shown honestly
   in the app). The private key is never committed.
-- Later phases add: signed OTA publishing (Phase 5).
+- OTA channels: CI main pushes publish a debug-channel installer +
+  `latest.json` to the rolling `debug` prerelease; `v*` tags publish
+  the release channel. Both sign with the same updater keypair
+  (`TAURI_SIGNING_PRIVATE_KEY` secret; ephemeral dev key + warning
+  until Sir adds it).
 
 ## Licensing notes
 
@@ -109,7 +123,7 @@ npm run tauri build  # Windows NSIS installer (on Windows)
 2. UI shell wired to real state, tray + USB watch, i18n complete ✅
 3. Quarantine vault + history/audit export ✅
 4. Signature pack pipeline + optional ClamAV engine ✅
-5. Download watcher, silent updates, NSIS + signed OTA
+5. Download watcher, silent updates, NSIS + signed OTA ✅
 6. Hardening: false-positive pass, low-end perf, beta
 
 ## License note

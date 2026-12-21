@@ -272,6 +272,7 @@ pub fn clear_hidden_system(_path: &Path) -> io::Result<bool> {
     Ok(false)
 }
 
+#[derive(Clone)]
 struct Entry {
     path: PathBuf,
     name: String,
@@ -596,6 +597,57 @@ fn evaluate_dir(
             }
         }
     }
+}
+
+/// Worst verdict among findings (Aman when none).
+pub fn worst_verdict(findings: &[Finding]) -> Verdict {
+    if findings.iter().any(|f| f.verdict == Verdict::Berbahaya) {
+        Verdict::Berbahaya
+    } else if findings.iter().any(|f| f.verdict == Verdict::HatiHati) {
+        Verdict::HatiHati
+    } else {
+        Verdict::Aman
+    }
+}
+
+/// Scan one file (download watcher): rules evaluated with the parent
+/// folder as scan root so location rules (Downloads = risky) apply,
+/// plus a hash-pack check for every file type up to the size cap —
+/// a downloaded .txt/.pdf can still be a known-bad hash.
+pub fn scan_single_file(path: &Path, hashes: &dyn HashLookup) -> io::Result<Vec<Finding>> {
+    let meta = fs::symlink_metadata(path)?;
+    let entry = Entry {
+        path: path.to_path_buf(),
+        name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        is_dir: false,
+        size: meta.len(),
+        attrs: file_attrs(path),
+    };
+    let root = path.parent().unwrap_or(path);
+    let mut findings = Vec::new();
+    evaluate_dir(std::slice::from_ref(&entry), root, false, hashes, &mut findings);
+    let already_hash_flagged = findings.iter().any(|f| f.rule_id == "hash_known_bad");
+    if !already_hash_flagged && entry.size <= HASH_MAX_BYTES {
+        if let Ok(digests) = hash_file(path) {
+            if let Some(name) = hashes.lookup(&digests) {
+                let mut f = make_finding(
+                    &entry,
+                    Verdict::Berbahaya,
+                    "hash_known_bad",
+                    "reason.hashKnownBad",
+                    Action::QuarantineLater,
+                    Some(digests.sha256_hex()),
+                );
+                f.detector = "hash_pack".into();
+                f.detail = Some(name);
+                findings.push(f);
+            }
+        }
+    }
+    Ok(findings)
 }
 
 /// Scan a file or directory tree. Symlinks are never followed;

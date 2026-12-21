@@ -47,9 +47,20 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --all-targets -- -D warnings
 
+  # Debug OTA channel (Sir's two-channel pattern): every main push
+  # builds a debug-channel installer and publishes it + latest.json to
+  # the rolling `debug` prerelease. Debug builds only update from
+  # there; release builds only from v* releases. Same updater keypair
+  # signs both channels (signer-matched).
   windows:
-    name: Windows NSIS installer
+    name: Windows NSIS installer (debug channel)
     runs-on: windows-latest
+    permissions:
+      contents: write
+    env:
+      JAGAPC_CHANNEL: debug
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -61,19 +72,55 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
-      - name: Build Tauri app (NSIS)
-        run: npm run tauri build
-      - name: Stage versioned installer
+      - name: Stamp debug version (base-debug.run_number)
         shell: pwsh
         run: |
-          $version = (Get-Content package.json | ConvertFrom-Json).version
+          $base = (Get-Content package.json | ConvertFrom-Json).version
+          $version = "$base-debug.${{ github.run_number }}"
+          "DEBUG_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+          python -c "import json; [exec('d=json.load(open(p)); d.__setitem__(\"version\", \"$version\"); json.dump(d, open(p, \"w\"), indent=2)') for p in ['package.json', 'src-tauri/tauri.conf.json']]"
+          (Get-Content src-tauri/Cargo.toml) -replace '^version = ".*"', "version = `"$version`"" | Set-Content src-tauri/Cargo.toml
+          Write-Host "debug version: $version"
+      - name: Updater signing key (secret, else ephemeral dev key)
+        shell: pwsh
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+            Write-Host "::warning::TAURI_SIGNING_PRIVATE_KEY secret not set; signing with an ephemeral dev key. OTA verification will fail until Sir adds the secret."
+            npx tauri signer generate --ci -p "" -w "$env:RUNNER_TEMP/ephemeral.key" -f
+            "TAURI_SIGNING_PRIVATE_KEY=$env:RUNNER_TEMP/ephemeral.key" | Out-File -FilePath $env:GITHUB_ENV -Append
+            "EPHEMERAL_SIGNING=1" | Out-File -FilePath $env:GITHUB_ENV -Append
+          }
+      - name: Build Tauri app (NSIS, debug channel)
+        run: npm run tauri build
+      - name: Stage debug installer + latest.json
+        shell: pwsh
+        run: |
           $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           if (-not $installer) { throw "NSIS installer not found" }
+          $sig = "$($installer.FullName).sig"
+          if (-not (Test-Path $sig)) { throw "updater signature not found: $sig" }
           New-Item -ItemType Directory -Force dist-installer | Out-Null
-          Copy-Item $installer.FullName "dist-installer/JagaPC_${version}_x64-setup.exe"
+          Copy-Item $installer.FullName "dist-installer/JagaPC_debug_x64-setup.exe"
+          Copy-Item $sig "dist-installer/JagaPC_debug_x64-setup.exe.sig"
+          python scripts/make_latest_json.py --version $env:DEBUG_VERSION --sig-file $sig --url "https://github.com/${{ github.repository }}/releases/download/debug/JagaPC_debug_x64-setup.exe" --notes "JagaPC $env:DEBUG_VERSION (debug channel)" --out dist-installer/latest.json
           Get-ChildItem dist-installer | ForEach-Object { "$($_.Name)  $($_.Length) bytes" }
       - uses: actions/upload-artifact@v4
         with:
           name: jagapc-windows-installer
-          path: dist-installer/*.exe
+          path: dist-installer/*
           if-no-files-found: error
+      - name: Publish rolling debug prerelease
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: debug
+          name: JagaPC debug channel
+          prerelease: true
+          body: |
+            Rolling debug-channel build ${{ env.DEBUG_VERSION }} from main (${{ github.sha }}).
+            Debug builds update only from this channel; release builds never see it.
+            ${{ env.EPHEMERAL_SIGNING == '1' && 'WARNING: signed with an ephemeral dev key because TAURI_SIGNING_PRIVATE_KEY secret is not set yet; in-app OTA verification will fail until the secret is added.' || 'Signed with the JagaPC updater key.' }}
+          files: |
+            dist-installer/JagaPC_debug_x64-setup.exe
+            dist-installer/JagaPC_debug_x64-setup.exe.sig
+            dist-installer/latest.json

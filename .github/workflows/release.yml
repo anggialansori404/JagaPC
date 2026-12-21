@@ -1,5 +1,12 @@
 name: Release
 
+# Release OTA channel (Sir's two-channel pattern): v* tags build a
+# release-channel installer and publish it + latest.json to the
+# versioned GitHub Release. Release builds check
+# .../releases/latest/download/latest.json (GitHub "latest" skips
+# prereleases, so the debug channel can never hijack them). Same
+# updater keypair as the debug channel (signer-matched).
+
 on:
   push:
     tags: ["v*"]
@@ -11,6 +18,10 @@ jobs:
   windows:
     name: Windows release build
     runs-on: windows-latest
+    env:
+      JAGAPC_CHANNEL: release
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -24,23 +35,35 @@ jobs:
       - run: npm ci
       - name: i18n key parity (id/en)
         run: npm run check-i18n
-      - name: Build Tauri app (NSIS)
-        env:
-          # Updater signing is optional: when the secret is absent the
-          # build simply produces an unsigned installer.
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+      - name: Updater signing key (secret, else ephemeral dev key)
+        shell: pwsh
+        run: |
+          if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+            Write-Host "::warning::TAURI_SIGNING_PRIVATE_KEY secret not set; signing with an ephemeral dev key. OTA verification will fail until Sir adds the secret."
+            npx tauri signer generate --ci -p "" -w "$env:RUNNER_TEMP/ephemeral.key" -f
+            "TAURI_SIGNING_PRIVATE_KEY=$env:RUNNER_TEMP/ephemeral.key" | Out-File -FilePath $env:GITHUB_ENV -Append
+            "EPHEMERAL_SIGNING=1" | Out-File -FilePath $env:GITHUB_ENV -Append
+          }
+      - name: Build Tauri app (NSIS, release channel)
         run: npm run tauri build
-      - name: Stage versioned installer
+      - name: Stage versioned installer + latest.json
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}".TrimStart("v")
           $installer = Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
           if (-not $installer) { throw "NSIS installer not found" }
+          $sig = "$($installer.FullName).sig"
+          if (-not (Test-Path $sig)) { throw "updater signature not found: $sig" }
           New-Item -ItemType Directory -Force dist-installer | Out-Null
           Copy-Item $installer.FullName "dist-installer/JagaPC_${version}_x64-setup.exe"
+          Copy-Item $sig "dist-installer/JagaPC_${version}_x64-setup.exe.sig"
+          python scripts/make_latest_json.py --version $version --sig-file $sig --url "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/JagaPC_${version}_x64-setup.exe" --notes "JagaPC $version" --out dist-installer/latest.json
+          Get-ChildItem dist-installer | ForEach-Object { "$($_.Name)  $($_.Length) bytes" }
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist-installer/*.exe
           generate_release_notes: true
+          files: |
+            dist-installer/*.exe
+            dist-installer/*.sig
+            dist-installer/latest.json
