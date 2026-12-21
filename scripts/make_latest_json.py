@@ -16,7 +16,7 @@ import pathlib
 import sys
 
 
-def changelog_notes(path: pathlib.Path, version: str) -> str:
+def changelog_notes(path: pathlib.Path, version: str, commit: str = "") -> str:
     """Top CHANGELOG.md section as updater notes (bullets, capped)."""
     try:
         text = path.read_text(encoding="utf-8")
@@ -37,7 +37,7 @@ def changelog_notes(path: pathlib.Path, version: str) -> str:
             bullets[-1] += " " + line
     if not bullets:
         return ""
-    notes = f"JagaPC {version}\n" + "\n".join(f"• {b}" for b in bullets)
+    notes = f"JagaPC {version}" + (f" ({commit})" if commit else "") + "\n" + "\n".join(f"• {b}" for b in bullets)
     return notes[:900].rstrip() + ("…" if len(notes) > 900 else "")
 
 
@@ -50,6 +50,7 @@ def main() -> int:
     ap.add_argument("--notes-from-changelog", default="",
                     help="CHANGELOG.md path; notes = top section summary")
     ap.add_argument("--out", default="latest.json")
+    ap.add_argument("--commit", default="", help="short commit id for notes")
     args = ap.parse_args()
 
     if not args.url.startswith("https://"):
@@ -62,7 +63,7 @@ def main() -> int:
 
     notes = args.notes
     if not notes and args.notes_from_changelog:
-        notes = changelog_notes(pathlib.Path(args.notes_from_changelog), args.version)
+        notes = changelog_notes(pathlib.Path(args.notes_from_changelog), args.version, args.commit)
     manifest = {
         "version": args.version,
         "notes": notes or f"JagaPC {args.version}",

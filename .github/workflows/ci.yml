@@ -102,9 +102,11 @@ jobs:
           $sig = "$($installer.FullName).sig"
           if (-not (Test-Path $sig)) { throw "updater signature not found: $sig" }
           New-Item -ItemType Directory -Force dist-installer | Out-Null
-          Copy-Item $installer.FullName "dist-installer/JagaPC_${env:DEBUG_VERSION}_x64-setup.exe"
-          Copy-Item $sig "dist-installer/JagaPC_${env:DEBUG_VERSION}_x64-setup.exe.sig"
-          python scripts/make_latest_json.py --version $env:DEBUG_VERSION --sig-file $sig --url "https://github.com/${{ github.repository }}/releases/download/debug/JagaPC_${env:DEBUG_VERSION}_x64-setup.exe" --notes-from-changelog CHANGELOG.md --out dist-installer/latest.json
+          $commit = "${{ github.sha }}".Substring(0, 7)
+          $asset = "JagaPC_${env:DEBUG_VERSION}-${commit}_x64-setup.exe"
+          Copy-Item $installer.FullName "dist-installer/$asset"
+          Copy-Item $sig "dist-installer/$asset.sig"
+          python scripts/make_latest_json.py --version $env:DEBUG_VERSION --commit $commit --sig-file $sig --url "https://github.com/${{ github.repository }}/releases/download/debug/$asset" --notes-from-changelog CHANGELOG.md --out dist-installer/latest.json
           Get-ChildItem dist-installer | ForEach-Object { "$($_.Name)  $($_.Length) bytes" }
       - uses: actions/upload-artifact@v4
         with:
