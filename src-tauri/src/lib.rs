@@ -1447,6 +1447,39 @@ fn scan_path_arg(args: &[String]) -> Option<String> {
         .map(|w| w[1].clone())
 }
 
+/// Boot autostart passes --hidden: tray only, watchers running, no
+/// window. Manual launch, context-menu scan, and OTA restart show it.
+fn start_hidden(args: &[String]) -> bool {
+    args.iter().any(|a| a == "--hidden" || a == "--tray")
+        && scan_path_arg(args).is_none()
+}
+
+#[cfg(test)]
+mod launch_tests {
+    use super::start_hidden;
+
+    fn args(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn autostart_hidden_manual_shown() {
+        assert!(start_hidden(&args(&["JagaPC.exe", "--hidden"])));
+        assert!(start_hidden(&args(&["JagaPC.exe", "--tray"])));
+        assert!(!start_hidden(&args(&["JagaPC.exe"])));
+    }
+
+    #[test]
+    fn context_menu_scan_always_shows() {
+        assert!(!start_hidden(&args(&[
+            "JagaPC.exe",
+            "--hidden",
+            "--scan-path",
+            "E:\\"
+        ])));
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_state = Arc::new(AppState::new());
@@ -1558,6 +1591,12 @@ pub fn run() {
                 })
                 .build(app)?;
             state.reload_pack();
+            // Window starts hidden in config (no boot flash); show it
+            // unless this is the silent autostart launch. The Run key
+            // sync above also upgrades old entries to add --hidden.
+            if !start_hidden(&std::env::args().collect::<Vec<_>>()) {
+                show_main(app.handle());
+            }
             spawn_usb_watch(app.handle().clone());
             spawn_download_watch(app.handle().clone());
             spawn_pack_auto_check(app.handle().clone());

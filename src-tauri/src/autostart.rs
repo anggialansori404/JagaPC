@@ -6,10 +6,11 @@
 use std::io;
 use std::path::Path;
 
-/// Quoted command line stored in the Run value.
+/// Quoted command line stored in the Run value. `--hidden`: boot
+/// launch runs silent in the tray, no window (Sir's order).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn autostart_command(exe: &Path) -> String {
-    format!("\"{}\"", exe.to_string_lossy())
+    format!("\"{}\" --hidden", exe.to_string_lossy())
 }
 
 #[cfg(windows)]
@@ -78,7 +79,7 @@ mod tests {
             autostart_command(Path::new(
                 "C:\\Users\\Sir\\AppData\\Local\\JagaPC\\JagaPC.exe"
             )),
-            "\"C:\\Users\\Sir\\AppData\\Local\\JagaPC\\JagaPC.exe\""
+            "\"C:\\Users\\Sir\\AppData\\Local\\JagaPC\\JagaPC.exe\" --hidden"
         );
     }
 }

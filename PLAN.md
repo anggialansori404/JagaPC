@@ -1,7 +1,9 @@
 # JagaPC — MVP Plan
 
-Locked direction 21 Dec 2026. Design: see `DESIGN.md` (Laut minimalist,
-icon B, slider Pengaturan). Concept stage — this plan is the build order.
+Locked direction 21 Dec 2026. Design: see `DESIGN.md` (classic A Klasik
+Warnet locked, no mascot, icon B). MVP built Phases 0–6 same day;
+shipping on the debug channel only (0.6.2-debug.N), no versioned
+release until Sir says so. This plan is the build record + post-MVP list.
 
 ## Positioning (one sentence)
 Second-layer antivirus for Indonesian PCs: USB + download protection,
