@@ -329,7 +329,7 @@ Lessons, now rules + tests:
   into one expandable summary row, verdict filter, top-reasons line.
   Bersihkan still acts only on danger + unhide.
 
-## Caution-noise round 2 — publisher recognition (v0.6.3 debug, 21 Dec 2026)
+## Caution-noise round 2 — publisher recognition (0.6.2 debug, 21 Dec 2026)
 Sir's retest after v0.6.2: still **63 caution**, nearly all legitimate
 signed installers (Firefox, Brave, AnyDesk, .msi) plus his own .jar
 work files. "Unknown program" is the wrong verdict for a file whose
@@ -352,3 +352,10 @@ publisher Windows can vouch for. Fixes:
   verdict/reason/path, hash only for danger, trusted count,
   timestamp) copied to clipboard and saved as
   `jagapc-scan-log.txt` in Downloads, so Sir can paste it into chat.
+
+## Versioning rule (Sir, 21 Dec 2026)
+Base version bumps only at milestones/releases, never per fix. The
+debug channel distinguishes builds by run number (0.6.2-debug.N);
+a string of fixes stays on the same base version until Sir calls a
+milestone. (The publisher-recognition fix briefly bumped to 0.6.3
+and was reverted to 0.6.2 the same day.)
