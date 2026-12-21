@@ -575,7 +575,7 @@ pub fn enumerate_files(target: &Path) -> Vec<PathBuf> {
 }
 
 /// Scan files[*idx..] over clamd IDSESSIONs: one FRESH session per
-/// small batch (4 files), replies read as they complete, progress
+/// small batch (8 files), replies read as they complete, progress
 /// emitted per reply. A single long session died on Sir's PC
 /// (debug.48): clamd's ReadTimeout closes a session whose client
 /// sends no new command while big installers scan, and one dead
@@ -595,7 +595,7 @@ fn clamd_session_scan(
     progress: &mut dyn FnMut(DeepProgress),
     outcome: &mut DeepScanOutcome,
 ) -> io::Result<()> {
-    const BATCH: usize = 4;
+    const BATCH: usize = 8;
     while *idx < files.len() {
         if cancel.load(Ordering::Relaxed) {
             outcome.cancelled = true;

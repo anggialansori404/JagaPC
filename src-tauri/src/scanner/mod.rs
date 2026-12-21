@@ -132,7 +132,7 @@ pub enum PublisherVerdict {
 /// Publisher recognition abstraction — the real implementation
 /// (crate::publisher) verifies Authenticode on Windows and caches
 /// verdicts by SHA-256; tests inject fixed verdicts.
-pub trait PublisherCheck {
+pub trait PublisherCheck: Send + Sync {
     fn check(&self, path: &Path, sha256: Option<&str>) -> PublisherVerdict;
 }
 
@@ -185,7 +185,7 @@ impl CleanCache for NoCache {
     fn record_clean(&self, _p: &Path, _s: u64, _m: Option<i64>, _sha: &str) {}
 }
 
-pub trait HashLookup {
+pub trait HashLookup: Send + Sync {
     /// Returns a display name when any digest is known-bad.
     fn lookup(&self, hashes: &FileHashes) -> Option<String>;
 }
@@ -251,7 +251,7 @@ pub fn hash_file(path: &Path) -> io::Result<FileHashes> {
     let mut md5 = md5::Md5::new();
     let mut sha1 = sha1::Sha1::new();
     let mut sha256 = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
+    let mut buf = [0u8; 256 * 1024];
     loop {
         let n = file.read(&mut buf)?;
         if n == 0 {
@@ -266,6 +266,23 @@ pub fn hash_file(path: &Path) -> io::Result<FileHashes> {
         sha1: sha1.finalize().into(),
         sha256: sha256.finalize().into(),
     })
+}
+
+/// Digests from bytes already in memory (single-pass: the same
+/// buffer feeds hash lookup and the YARA layer, no second read).
+pub fn hash_bytes(data: &[u8]) -> FileHashes {
+    use md5::Digest as _;
+    let mut md5 = md5::Md5::new();
+    let mut sha1 = sha1::Sha1::new();
+    let mut sha256 = Sha256::new();
+    md5.update(data);
+    sha1.update(data);
+    sha256.update(data);
+    FileHashes {
+        md5: md5.finalize().into(),
+        sha1: sha1.finalize().into(),
+        sha256: sha256.finalize().into(),
+    }
 }
 
 pub fn sha256_file(path: &Path) -> io::Result<String> {
@@ -539,19 +556,17 @@ fn make_finding(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn evaluate_dir(
-    entries: &[Entry],
-    scan_root: &Path,
-    is_scan_root: bool,
-    hashes: &dyn HashLookup,
-    publisher: &dyn PublisherCheck,
-    cache: &dyn CleanCache,
-    known_publisher: &mut u64,
-    cached_files: &mut u64,
-    out: &mut Vec<Finding>,
-) {
-    // Sibling index for shortcut-worm mirroring.
+/// Sibling context for one directory: shortcut-worm mirroring
+/// needs the whole directory in view, everything else is per-file.
+struct DirCtx {
+    entries: Vec<Entry>,
+    is_root: bool,
+    hidden_names: HashSet<String>,
+    lnk_count: usize,
+    worm_pattern: bool,
+}
+
+fn dir_context(entries: Vec<Entry>, is_root: bool) -> DirCtx {
     let hidden_names: HashSet<String> = entries
         .iter()
         .filter(|e| e.attrs.hidden && !is_system_name(&e.name))
@@ -577,8 +592,87 @@ fn evaluate_dir(
         .filter(|e| ext_of(&e.name) == "lnk" && hidden_names.contains(&stem_of(&e.name)))
         .count();
     let worm_pattern = lnk_count >= 3 && hidden_count >= 1 && mirrored_lnk >= 2;
+    DirCtx { entries, is_root, hidden_names, lnk_count, worm_pattern }
+}
 
-    for e in entries {
+#[allow(clippy::too_many_arguments)]
+fn evaluate_dir(
+    entries: &[Entry],
+    scan_root: &Path,
+    is_scan_root: bool,
+    hashes: &dyn HashLookup,
+    publisher: &dyn PublisherCheck,
+    cache: &dyn CleanCache,
+    known_publisher: &mut u64,
+    cached_files: &mut u64,
+    out: &mut Vec<Finding>,
+) {
+    let ctx = dir_context(entries.to_vec(), is_scan_root);
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get().clamp(1, 8))
+        .unwrap_or(1);
+    if threads <= 1 || ctx.entries.len() < 8 {
+        for e in &ctx.entries {
+            let (mut f, k, c) = eval_entry(&ctx, scan_root, e, hashes, publisher, cache);
+            out.append(&mut f);
+            *known_publisher += k;
+            *cached_files += c;
+        }
+        return;
+    }
+    let chunk = ctx.entries.len().div_ceil(threads);
+    let results: Vec<(Vec<Finding>, u64, u64)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = ctx
+            .entries
+            .chunks(chunk)
+            .map(|part| {
+                let ctx = &ctx;
+                scope.spawn(move || {
+                    let mut acc: (Vec<Finding>, u64, u64) = (Vec::new(), 0, 0);
+                    for e in part {
+                        let (mut f, k, c) =
+                            eval_entry(ctx, scan_root, e, hashes, publisher, cache);
+                        acc.0.append(&mut f);
+                        acc.1 += k;
+                        acc.2 += c;
+                    }
+                    acc
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+    for (mut f, k, c) in results {
+        out.append(&mut f);
+        *known_publisher += k;
+        *cached_files += c;
+    }
+}
+
+/// Evaluate one entry against its directory context. Returns
+/// (findings, known_publisher_delta, cached_delta). Independent
+/// per file given the context — hash + YARA + publisher are the
+/// expensive parts and they parallelize across entries/dirs.
+fn eval_entry(
+    ctx: &DirCtx,
+    scan_root: &Path,
+    e: &Entry,
+    hashes: &dyn HashLookup,
+    publisher: &dyn PublisherCheck,
+    cache: &dyn CleanCache,
+) -> (Vec<Finding>, u64, u64) {
+    let hidden_names = &ctx.hidden_names;
+    let worm_pattern = ctx.worm_pattern;
+    let lnk_count = ctx.lnk_count;
+    let is_scan_root = ctx.is_root;
+    let entries = &ctx.entries;
+    let mut out: Vec<Finding> = Vec::new();
+    let mut known_publisher: u64 = 0;
+    let mut cached_files: u64 = 0;
+
         let ext = ext_of(&e.name);
         let lower = e.name.to_ascii_lowercase();
         let mut flagged = false;
@@ -597,12 +691,27 @@ fn evaluate_dir(
                 || ext == "docm"
                 || (e.size <= 4096 && lower.contains("eicar")));
         let mut from_cache = false;
+        // Single-pass: files up to the YARA cap are read once; the
+        // buffer feeds hashing AND YARA (previously YARA re-read
+        // every executable from disk after hashing streamed it).
+        let mut content: Option<Vec<u8>> = None;
         if hashable {
             if let Some(cached_sha) = cache.clean_sha(&e.path, e.size, e.modified_unix) {
                 sha = Some(cached_sha);
                 from_cache = true;
-                *cached_files += 1;
-            } else if let Ok(digests) = hash_file(&e.path) {
+                cached_files += 1;
+            } else if let Ok(digests) = if e.size <= crate::yara_scan::YARA_MAX_BYTES {
+                match fs::read(&e.path) {
+                    Ok(data) => {
+                        let d = hash_bytes(&data);
+                        content = Some(data);
+                        Ok(d)
+                    }
+                    Err(e) => Err(e),
+                }
+            } else {
+                hash_file(&e.path)
+            } {
                 sha = Some(digests.sha256_hex());
                 if let Some(name) = hashes.lookup(&digests) {
                     let mut f = make_finding(
@@ -811,7 +920,11 @@ fn evaluate_dir(
                     || SCRIPT_EXTS.contains(&ext.as_str())
                     || ["dll", "lnk", "inf", "hta"].contains(&ext.as_str()))
             {
-                for hit in crate::yara_scan::scan_file(&e.path, e.size) {
+                let yara_hits = match &content {
+                    Some(data) => crate::yara_scan::scan_bytes(data),
+                    None => crate::yara_scan::scan_file(&e.path, e.size),
+                };
+                for hit in yara_hits {
                     if !hit.danger
                         && matches!(
                             publisher.check(&e.path, sha.as_deref()),
@@ -859,7 +972,7 @@ fn evaluate_dir(
                 match publisher.check(&e.path, sha.as_deref()) {
                     // Recognized publisher (valid Authenticode): no
                     // caution row, just counted in the summary.
-                    PublisherVerdict::Valid { .. } => *known_publisher += 1,
+                    PublisherVerdict::Valid { .. } => known_publisher += 1,
                     PublisherVerdict::Invalid { publisher } => {
                         let mut f = make_finding(
                             e,
@@ -898,7 +1011,7 @@ fn evaluate_dir(
                 }
             }
         }
-    }
+    (out, known_publisher, cached_files)
 }
 
 /// Worst verdict among findings (Aman when none).
@@ -968,7 +1081,7 @@ pub fn scan_single_file_with_publisher(
 pub fn scan_path(
     root: &Path,
     hashes: &dyn HashLookup,
-    progress: &mut dyn FnMut(Progress),
+    progress: &mut (dyn FnMut(Progress) + Send),
 ) -> io::Result<ScanReport> {
     scan_path_cancellable(
         root,
@@ -983,7 +1096,7 @@ pub fn scan_path(
 pub fn scan_paths(
     roots: &[PathBuf],
     hashes: &dyn HashLookup,
-    progress: &mut dyn FnMut(Progress),
+    progress: &mut (dyn FnMut(Progress) + Send),
     cancel: &std::sync::atomic::AtomicBool,
 ) -> ScanReport {
     scan_paths_with_publisher(roots, hashes, &NoPublisherCheck, progress, cancel)
@@ -993,7 +1106,7 @@ pub fn scan_paths_with_publisher(
     roots: &[PathBuf],
     hashes: &dyn HashLookup,
     publisher: &dyn PublisherCheck,
-    progress: &mut dyn FnMut(Progress),
+    progress: &mut (dyn FnMut(Progress) + Send),
     cancel: &std::sync::atomic::AtomicBool,
 ) -> ScanReport {
     scan_paths_with_cache(roots, hashes, publisher, &NoCache, progress, cancel)
@@ -1004,7 +1117,7 @@ pub fn scan_paths_with_cache(
     hashes: &dyn HashLookup,
     publisher: &dyn PublisherCheck,
     cache: &dyn CleanCache,
-    progress: &mut dyn FnMut(Progress),
+    progress: &mut (dyn FnMut(Progress) + Send),
     cancel: &std::sync::atomic::AtomicBool,
 ) -> ScanReport {
     use std::sync::atomic::Ordering;
@@ -1055,7 +1168,7 @@ pub fn scan_paths_with_cache(
 pub fn scan_path_cancellable(
     root: &Path,
     hashes: &dyn HashLookup,
-    progress: &mut dyn FnMut(Progress),
+    progress: &mut (dyn FnMut(Progress) + Send),
     cancel: &std::sync::atomic::AtomicBool,
 ) -> io::Result<ScanReport> {
     scan_path_cancellable_with_publisher(root, hashes, &NoPublisherCheck, progress, cancel)
@@ -1065,7 +1178,7 @@ pub fn scan_path_cancellable_with_publisher(
     root: &Path,
     hashes: &dyn HashLookup,
     publisher: &dyn PublisherCheck,
-    progress: &mut dyn FnMut(Progress),
+    progress: &mut (dyn FnMut(Progress) + Send),
     cancel: &std::sync::atomic::AtomicBool,
 ) -> io::Result<ScanReport> {
     scan_path_cancellable_with_cache(root, hashes, publisher, &NoCache, progress, cancel)
@@ -1076,7 +1189,7 @@ pub fn scan_path_cancellable_with_cache(
     hashes: &dyn HashLookup,
     publisher: &dyn PublisherCheck,
     cache: &dyn CleanCache,
-    progress: &mut dyn FnMut(Progress),
+    progress: &mut (dyn FnMut(Progress) + Send),
     cancel: &std::sync::atomic::AtomicBool,
 ) -> io::Result<ScanReport> {
     use std::sync::atomic::Ordering;
@@ -1105,9 +1218,18 @@ pub fn scan_path_cancellable_with_cache(
         return Ok(report);
     }
 
+    // Walk first (cheap metadata), collecting per-directory
+    // contexts; then evaluate every entry through one global
+    // work queue. Per-directory barriers wasted cores whenever a
+    // media folder sat next to a folder of installers, and knowing
+    // the total upfront gives the UI a real percent bar.
     let mut stack: Vec<(PathBuf, bool)> = vec![(root.to_path_buf(), true)];
-    let mut yielded_at: u64 = 0;
+    let mut contexts: Vec<DirCtx> = Vec::new();
     while let Some((dir, is_root)) = stack.pop() {
+        if cancel.load(Ordering::Relaxed) {
+            report.cancelled = true;
+            break;
+        }
         let read = match fs::read_dir(&dir) {
             Ok(r) => r,
             Err(_) => {
@@ -1152,25 +1274,70 @@ pub fn scan_path_cancellable_with_cache(
                 modified_unix: modified_unix_of(&md),
             });
         }
-        evaluate_dir(&entries, root, is_root, hashes, publisher, cache, &mut report.known_publisher_count, &mut report.cached_files, &mut report.findings);
-        // Yield briefly every ~256 files so a big drive scan never
-        // starves Explorer on low-end PCs (below-normal thread
-        // priority above does most of the work on Windows).
-        if report.scanned_files / 256 > yielded_at {
-            yielded_at = report.scanned_files / 256;
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
-        progress(Progress {
-            total_files: 0,
-            scanned_files: report.scanned_files,
-            scanned_dirs: report.scanned_dirs,
-            findings: report.findings.len() as u64,
-            current_path: dir.to_string_lossy().into_owned(),
-        });
-        if cancel.load(Ordering::Relaxed) {
-            report.cancelled = true;
-            break;
-        }
+        contexts.push(dir_context(entries, is_root));
+    }
+
+    let total_files = report.scanned_files;
+    let tasks: Vec<(usize, usize)> = contexts
+        .iter()
+        .enumerate()
+        .flat_map(|(ci, ctx)| (0..ctx.entries.len()).map(move |ei| (ci, ei)))
+        .collect();
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get().clamp(1, 8))
+        .unwrap_or(1);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = std::sync::atomic::AtomicU64::new(0);
+    let found = std::sync::atomic::AtomicU64::new(0);
+    let progress_mtx = std::sync::Mutex::new(progress);
+    let results: Vec<(usize, Vec<Finding>, u64, u64)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    lower_thread_priority();
+                    let mut mine: Vec<(usize, Vec<Finding>, u64, u64)> = Vec::new();
+                    loop {
+                        if cancel.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let ti = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(&(ci, ei)) = tasks.get(ti) else { break };
+                        let ctx = &contexts[ci];
+                        let e = &ctx.entries[ei];
+                        let (f, k, c) = eval_entry(ctx, root, e, hashes, publisher, cache);
+                        found.fetch_add(f.len() as u64, Ordering::Relaxed);
+                        mine.push((ti, f, k, c));
+                        let d = done.fetch_add(1, Ordering::Relaxed) + 1;
+                        if d.is_multiple_of(64) || d == tasks.len() as u64 {
+                            if let Ok(mut cb) = progress_mtx.lock() {
+                                cb(Progress {
+                                    total_files,
+                                    scanned_files: d.min(total_files),
+                                    scanned_dirs: report.scanned_dirs,
+                                    findings: found.load(Ordering::Relaxed),
+                                    current_path: e.path.to_string_lossy().into_owned(),
+                                });
+                            }
+                        }
+                    }
+                    mine
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_default())
+            .collect()
+    });
+    if cancel.load(Ordering::Relaxed) {
+        report.cancelled = true;
+    }
+    let mut results = results;
+    results.sort_by_key(|(ti, _, _, _)| *ti);
+    for (_, mut f, k, c) in results {
+        report.findings.append(&mut f);
+        report.known_publisher_count += k;
+        report.cached_files += c;
     }
     finish(&mut report);
     Ok(report)
@@ -1333,6 +1500,59 @@ mod tests {
 
     fn rules(report: &ScanReport) -> Vec<&str> {
         report.findings.iter().map(|f| f.rule_id.as_str()).collect()
+    }
+
+    /// Synthetic-corpus benchmark (ignored in CI):
+    /// cargo test --release bench_scan_corpus -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn bench_scan_corpus() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("target/bench-corpus");
+        if !dir.join("done").exists() {
+            let _ = fs::remove_dir_all(&dir);
+            // Deterministic pseudo-random bytes (xorshift64).
+            let mut state = 0x9E3779B97F4A7C15u64;
+            let mut gen = |n: usize| {
+                let mut v = Vec::with_capacity(n);
+                while v.len() < n {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    v.extend_from_slice(&state.to_le_bytes());
+                }
+                v.truncate(n);
+                v
+            };
+            for i in 0..200 {
+                let sub = dir.join(format!("apps{}", i % 20));
+                fs::create_dir_all(&sub).unwrap();
+                let mut data = gen(1024 * 1024);
+                data[0] = b'M';
+                data[1] = b'Z';
+                fs::write(sub.join(format!("program{i}.exe")), data).unwrap();
+            }
+            for i in 0..200 {
+                let sub = dir.join(format!("libs{}", i % 20));
+                fs::create_dir_all(&sub).unwrap();
+                fs::write(sub.join(format!("lib{i}.dll")), gen(512 * 1024)).unwrap();
+            }
+            for i in 0..500 {
+                let sub = dir.join(format!("media{}", i % 20));
+                fs::create_dir_all(&sub).unwrap();
+                fs::write(sub.join(format!("photo{i}.jpg")), gen(256 * 1024)).unwrap();
+            }
+            fs::write(dir.join("done"), b"1").unwrap();
+        }
+        for run in 0..3 {
+            let t = std::time::Instant::now();
+            let report = scan(&dir);
+            println!(
+                "bench run {run}: {:?} files={} findings={}",
+                t.elapsed(),
+                report.scanned_files,
+                report.findings.len()
+            );
+        }
     }
 
     #[test]
