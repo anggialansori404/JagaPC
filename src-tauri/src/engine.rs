@@ -248,6 +248,11 @@ pub fn clamd_conf_with_db(data_dir: &Path, db_path: &Path) -> String {
     // cache enabled for repeat scans, enough threads for CONTSCAN
     // directory scans, no clean-file logging. Bytecode stays ON —
     // bytecode.cvd is tiny and catches variant families.
+    // ReadTimeout/CommandReadTimeout: clamd defaults (120s/30s) close
+    // an IDSESSION when the client sends no new command while a batch
+    // of big installers scans on a slow PC — Sir's debug.48 session
+    // died exactly that way with a healthy clamd. One hour is safe:
+    // the socket is localhost-only and we own both ends.
     let threads = std::thread::available_parallelism()
         .map(|n| n.get().clamp(2, 4))
         .unwrap_or(2);
@@ -259,6 +264,8 @@ pub fn clamd_conf_with_db(data_dir: &Path, db_path: &Path) -> String {
          ConcurrentDatabaseReload no\n\
          MaxThreads {threads}\n\
          IdleTimeout 30\n\
+         ReadTimeout 3600\n\
+         CommandReadTimeout 3600\n\
          Bytecode yes\n\
          ScanPE yes\n\
          ScanELF yes\n\
@@ -567,41 +574,46 @@ pub fn enumerate_files(target: &Path) -> Vec<PathBuf> {
     files
 }
 
-/// Scan files[from..] over one clamd IDSESSION: pipelined batches
-/// of SCAN commands, replies read as they complete (ids allow
-/// out-of-order), progress emitted per reply. No read timeout —
-/// one huge archive may legitimately take minutes; cancel is
-/// checked between batches and closes the session.
-/// Returns (outcome, next_index) so a connection failure can
-/// resume after an engine restart instead of starting over.
+/// Scan files[*idx..] over clamd IDSESSIONs: one FRESH session per
+/// small batch (4 files), replies read as they complete, progress
+/// emitted per reply. A single long session died on Sir's PC
+/// (debug.48): clamd's ReadTimeout closes a session whose client
+/// sends no new command while big installers scan, and one dead
+/// session took the whole scan with it. Fresh per-batch sessions
+/// bound the blast radius to one batch, and the config now sets
+/// ReadTimeout 3600 so even a slow batch cannot trip it.
+/// `idx` advances only when a batch completes, so a connection
+/// failure resumes at the last completed batch — never file 0
+/// (the old code kept idx local, so resume rescanned everything
+/// and reported the same FOUND twice). Hits/vanished are deduped
+/// because a resumed batch is scanned again.
 fn clamd_session_scan(
     files: &[PathBuf],
-    from: usize,
+    idx: &mut usize,
     daemon: &Daemon,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(DeepProgress),
     outcome: &mut DeepScanOutcome,
-) -> io::Result<usize> {
-    const BATCH: usize = 16;
-    let mut stream = clamd_connect(Duration::from_secs(5))?;
-    stream.set_read_timeout(None)?;
-    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
-    stream.write_all(b"zIDSESSION\0")?;
-    let mut reader = BufReader::new(stream.try_clone()?);
-    let mut idx = from;
-    while idx < files.len() {
+) -> io::Result<()> {
+    const BATCH: usize = 4;
+    while *idx < files.len() {
         if cancel.load(Ordering::Relaxed) {
             outcome.cancelled = true;
-            let _ = stream.write_all(b"zEND\0");
-            return Ok(idx);
+            return Ok(());
         }
-        let batch_end = (idx + BATCH).min(files.len());
-        for f in &files[idx..batch_end] {
+        let batch_start = *idx;
+        let batch_end = (batch_start + BATCH).min(files.len());
+        let mut stream = clamd_connect(Duration::from_secs(5))?;
+        stream.set_read_timeout(None)?;
+        stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+        stream.write_all(b"zIDSESSION\0")?;
+        let mut reader = BufReader::new(stream.try_clone()?);
+        for f in &files[batch_start..batch_end] {
             stream.write_all(format!("zSCAN {}\0", f.to_string_lossy()).as_bytes())?;
         }
         stream.flush()?;
         let mut received = 0;
-        while received < batch_end - idx {
+        while received < batch_end - batch_start {
             let mut buf = Vec::new();
             let n = reader.read_until(0, &mut buf)?;
             if n == 0 {
@@ -612,27 +624,31 @@ fn clamd_session_scan(
             }
             let text = String::from_utf8_lossy(&buf);
             let part = parse_clamd_outcome(&text);
-            outcome.scanned += part.scanned;
-            outcome.vanished.extend(part.vanished);
-            let current = part
-                .hits
-                .first()
-                .map(|h| h.path.clone())
-                .unwrap_or_else(|| files[idx + received].to_string_lossy().into_owned());
-            outcome.hits.extend(part.hits);
+            for hit in part.hits {
+                if !outcome.hits.contains(&hit) {
+                    outcome.hits.push(hit);
+                }
+            }
+            for v in part.vanished {
+                if !outcome.vanished.contains(&v) {
+                    outcome.vanished.push(v);
+                }
+            }
             received += 1;
             daemon.touch();
             progress(DeepProgress {
-                done: (idx + received) as u64,
+                done: (batch_start + received) as u64,
                 total: files.len() as u64,
                 findings: outcome.hits.len() as u64,
-                current_path: current,
+                current_path: files[batch_start + received - 1]
+                    .to_string_lossy()
+                    .into_owned(),
             });
         }
-        idx = batch_end;
+        let _ = stream.write_all(b"zEND\0");
+        *idx = batch_end;
     }
-    let _ = stream.write_all(b"zEND\0");
-    Ok(idx)
+    Ok(())
 }
 
 /// Warm daemon handle: started on demand / warm-up, stopped after
@@ -768,12 +784,40 @@ fn engine_log_tail(data_dir: &Path) -> String {
 /// -> "ready". Serialized via start_lock so a warm-up and a deep
 /// scan share one load. Cancellable via daemon.cancel_warm() unless
 /// `must_finish` (a real scan the user asked for).
+/// A clamd.conf written by an older build lacks the long
+/// ReadTimeout and will close IDSESSIONs mid-scan; a warm engine
+/// running it must be restarted once, not reused.
+pub fn conf_is_current(text: &str) -> bool {
+    text.contains("ReadTimeout 3600") && text.contains("CommandReadTimeout 3600")
+}
+
 fn ensure_daemon(
     data_dir: &Path,
     daemon: &Daemon,
     must_finish: bool,
     progress: &mut dyn FnMut(&str),
 ) -> io::Result<()> {
+    let conf_path = managed_dir(data_dir).join("clamd.conf");
+    let conf_current = fs::read_to_string(&conf_path)
+        .map(|t| conf_is_current(&t))
+        .unwrap_or(false);
+    if !conf_current && clamd_ping() {
+        // Warm engine on an outdated config: stop ours; if an
+        // orphan from a previous app run holds the port, ask it
+        // to shut down so the new config can take over.
+        daemon.stop();
+        if clamd_ping() {
+            if let Ok(mut s) = clamd_connect(Duration::from_secs(2)) {
+                let _ = s.write_all(b"zSHUTDOWN\0");
+            }
+            for _ in 0..20 {
+                if !clamd_ping() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+    }
     if clamd_ping() {
         daemon.touch();
         progress("ready");
@@ -998,17 +1042,22 @@ fn deep_scan_inner(
     });
     let mut outcome = DeepScanOutcome::default();
     let mut idx = 0;
-    let mut restarted = false;
+    // Restart budget: up to 3 engine restarts, but only while the
+    // scan keeps making progress — a failure at the same index
+    // twice is not a transient disconnect, it is a wall.
+    let mut restarts = 0;
+    let mut last_restart_idx: Option<usize> = None;
     loop {
-        match clamd_session_scan(&files, idx, daemon, cancel, scan_progress, &mut outcome) {
-            Ok(next) => {
-                idx = next;
-                break;
-            }
-            Err(e) if is_connection_error(&e) && !restarted && !outcome.cancelled => {
-                // clamd died / socket timed out mid-scan: restart
-                // once and resume from the last completed file.
-                restarted = true;
+        match clamd_session_scan(&files, &mut idx, daemon, cancel, scan_progress, &mut outcome) {
+            Ok(()) => break,
+            Err(e)
+                if is_connection_error(&e)
+                    && !outcome.cancelled
+                    && restarts < 3
+                    && last_restart_idx != Some(idx) =>
+            {
+                restarts += 1;
+                last_restart_idx = Some(idx);
                 progress("restarting");
                 daemon.stop();
                 ensure_daemon(data_dir, daemon, true, progress)?;
@@ -1022,7 +1071,7 @@ fn deep_scan_inner(
             }
         }
     }
-    let _ = idx;
+    outcome.scanned = (idx as u64).saturating_sub(outcome.vanished.len() as u64);
     Ok(outcome)
 }
 
@@ -1035,6 +1084,12 @@ mod tests {
         let dir = Path::new("C:/Users/test/AppData/Roaming/JagaPC");
         let clamd = clamd_conf(dir);
         assert!(clamd.contains("ConcurrentDatabaseReload no"));
+        // Session must survive a slow batch: clamd's 120s default
+        // ReadTimeout closed IDSESSIONs mid-scan (debug.48).
+        assert!(clamd.contains("ReadTimeout 3600"));
+        assert!(clamd.contains("CommandReadTimeout 3600"));
+        assert!(conf_is_current(&clamd));
+        assert!(!conf_is_current("TCPSocket 13310\nIdleTimeout 30\n"));
         assert!(clamd.contains("Bytecode yes"));
         assert!(clamd.contains("ScanArchive yes"));
         assert!(clamd.contains("MaxThreads "));
