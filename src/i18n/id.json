@@ -184,7 +184,8 @@
     "trustSub": "File yang kamu tandai Percaya tidak ditandai lagi selama isinya tidak berubah. Cabut kepercayaan kalau berubah pikiran.",
     "trustEmpty": "Belum ada file yang dipercaya.",
     "trustRevoke": "Cabut",
-    "trustRevoked": "Kepercayaan {name} dicabut."
+    "trustRevoked": "Kepercayaan {name} dicabut.",
+    "copyLogSub": "Laporan teks hasil scan terakhir untuk ditempel ke chat saat debug."
   },
   "statusbar": {
     "database": "Database: bawaan · paket tanda tangan menyusul",
@@ -205,7 +206,7 @@
     "pathPlaceholder": "Contoh: E:\\ atau C:\\Users\\Nama\\Downloads",
     "scanNow": "Scan Sekarang",
     "scanning": "Sedang memeriksa…",
-    "summary": "{files} file diperiksa · {danger} berbahaya · {caution} hati-hati",
+    "summary": "{files} file diperiksa · {danger} berbahaya · {caution} hati-hati · {known} dikenal dari penerbitnya",
     "noFindings": "Tidak ada temuan. Folder ini bersih.",
     "colFile": "File",
     "colReason": "Alasan",
@@ -245,7 +246,14 @@
     "showUnknown": "Lihat daftarnya",
     "hideUnknown": "Sembunyikan daftarnya",
     "topReasons": "Alasan terbanyak: {reasons}",
-    "reasonGroup": "{reason} — {count} file"
+    "reasonGroup": "{reason} — {count} file",
+    "trustAll": "Percaya semua ({count})",
+    "trustAllConfirm": "Percaya semua {count} program yang belum dikenal? Mereka tidak ditandai lagi selama isinya tidak berubah.",
+    "trustedAll": "{count} program dipercaya.",
+    "copyLog": "Salin Log Scan",
+    "logCopiedSaved": "Log scan tersalin dan tersimpan di {path} — tempel ke chat.",
+    "logSaved": "Log scan tersimpan di {path}.",
+    "logCopied": "Log scan tersalin — tempel ke chat."
   },
   "reason": {
     "hashKnownBad": "Sidik jari file cocok dengan virus yang dikenal",
@@ -260,7 +268,8 @@
     "docNameExecutable": "Program memakai nama dokumen — hati-hati, ini bukan dokumen",
     "unknownExecutable": "Hati-hati: program ini belum dikenal",
     "clamavFound": "Terdeteksi mesin ClamAV",
-    "autostartScript": "Script jalan otomatis saat Windows nyala — periksa, ini punyamu?"
+    "autostartScript": "Script jalan otomatis saat Windows nyala — periksa, ini punyamu?",
+    "signatureBroken": "Hati-hati: tanda tangan penerbit program ini rusak — file mungkin sudah diubah"
   },
   "warnReason": {
     "neverScanned": "Belum pernah scan",

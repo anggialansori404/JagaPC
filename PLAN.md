@@ -328,3 +328,27 @@ Lessons, now rules + tests:
 - Findings UI: danger first, unknown-runnable caution collapsed
   into one expandable summary row, verdict filter, top-reasons line.
   Bersihkan still acts only on danger + unhide.
+
+## Caution-noise round 2 — publisher recognition (v0.6.3 debug, 21 Dec 2026)
+Sir's retest after v0.6.2: still **63 caution**, nearly all legitimate
+signed installers (Firefox, Brave, AnyDesk, .msi) plus his own .jar
+work files. "Unknown program" is the wrong verdict for a file whose
+publisher Windows can vouch for. Fixes:
+- Authenticode verification (WinVerifyTrust, no UI, no revocation
+  fetch) for .exe/.msi/.scr/.com/.pif/.hta, signer subject extracted
+  best-effort. Valid signature = recognized by publisher: no caution
+  row, counted in the scan summary ("dikenal dari penerbitnya").
+  Broken/tampered signature = its own caution reason
+  ("tanda tangan penerbit rusak"). Unsigned stays honest unknown.
+- Verdicts cached by SHA-256 in app data (`publisher-cache.json`),
+  so rescans are fast; changed file = new hash = re-verified.
+- .jar dropped from unknown-caution (needs a JRE association; hash +
+  engine still check it).
+- "Percaya semua (n)" group action on the unknown-program group,
+  behind a confirm; per-row Percaya unchanged.
+- "Salin Log Scan" button (Scan results + Pengaturan): plain-text
+  debug report (version/channel, database pack + signed, engine
+  state, roots, counts incl. known-publisher, every finding's
+  verdict/reason/path, hash only for danger, trusted count,
+  timestamp) copied to clipboard and saved as
+  `jagapc-scan-log.txt` in Downloads, so Sir can paste it into chat.

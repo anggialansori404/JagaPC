@@ -105,6 +105,37 @@ pub struct ScanReport {
     pub findings: Vec<Finding>,
     pub danger_count: u64,
     pub caution_count: u64,
+    /// Unknown runnables recognized by a valid Authenticode publisher
+    /// signature — counted in the summary, never caution rows.
+    pub known_publisher_count: u64,
+}
+
+/// Authenticode publisher verdict for a Windows-runnable file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PublisherVerdict {
+    /// Valid signature; publisher subject when extractable.
+    Valid { publisher: Option<String> },
+    /// Signed but broken (tampered, untrusted chain, ...).
+    Invalid { publisher: Option<String> },
+    /// No signature (or no Authenticode subject form).
+    Unsigned,
+}
+
+/// Publisher recognition abstraction — the real implementation
+/// (crate::publisher) verifies Authenticode on Windows and caches
+/// verdicts by SHA-256; tests inject fixed verdicts.
+pub trait PublisherCheck {
+    fn check(&self, path: &Path, sha256: Option<&str>) -> PublisherVerdict;
+}
+
+/// No publisher recognition: everything reads as unsigned (the
+/// pre-round-2 behaviour; used by unit tests and as a fallback).
+pub struct NoPublisherCheck;
+
+impl PublisherCheck for NoPublisherCheck {
+    fn check(&self, _path: &Path, _sha256: Option<&str>) -> PublisherVerdict {
+        PublisherVerdict::Unsigned
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -339,13 +370,17 @@ const DOC_EXTS: &[&str] = &[
 /// Directly Windows-runnable types. .apk/.dll/.cpl are NOT here: an
 /// APK cannot run on Windows and a DLL is not launched by double-click
 /// (both are still hash-checked below).
-const EXEC_EXTS: &[&str] = &["exe", "com", "msi", "scr", "pif", "jar"];
+const EXEC_EXTS: &[&str] = &["exe", "com", "msi", "scr", "pif"];
 /// Unknown-file caution applies only to these Windows-runnable types
 /// (Sir's real quick scan, 21 Dec 2026: 229 caution rows, mostly .img
 /// recovery images and .apk files in Downloads that cannot run here).
 /// Archives/images (.zip/.rar/.7z/.iso/.img/.apk) get hash + engine
 /// checks, never an "unknown" caution row.
-const UNKNOWN_CAUTION_EXTS: &[&str] = &["exe", "com", "msi", "scr", "pif", "jar", "hta"];
+/// .jar is deliberately absent (round 2): it needs a JRE association
+/// to run and flooded Sir's scan with his own work jars; hash +
+/// engine still check it. Signed installers are recognized by
+/// publisher (Authenticode) and never reach this row either.
+const UNKNOWN_CAUTION_EXTS: &[&str] = &["exe", "com", "msi", "scr", "pif", "hta"];
 const SCRIPT_EXTS: &[&str] = &["vbs", "js", "jse", "wsf", "bat", "cmd", "ps1", "hta"];
 const ARCHIVE_EXTS: &[&str] = &["zip", "rar", "7z", "iso", "img", "cab"];
 const DOC_WORDS: &[&str] = &[
@@ -432,6 +467,8 @@ fn evaluate_dir(
     scan_root: &Path,
     is_scan_root: bool,
     hashes: &dyn HashLookup,
+    publisher: &dyn PublisherCheck,
+    known_publisher: &mut u64,
     out: &mut Vec<Finding>,
 ) {
     // Sibling index for shortcut-worm mirroring.
@@ -472,7 +509,7 @@ fn evaluate_dir(
         let hashable = !e.is_dir
             && e.size <= HASH_MAX_BYTES
             && (EXEC_EXTS.contains(&ext.as_str())
-                || ["dll", "cpl", "apk"].contains(&ext.as_str())
+                || ["dll", "cpl", "apk", "jar"].contains(&ext.as_str())
                 || SCRIPT_EXTS.contains(&ext.as_str())
                 || ARCHIVE_EXTS.contains(&ext.as_str())
                 || ext == "lnk"
@@ -685,14 +722,33 @@ fn evaluate_dir(
             // UNKNOWN_CAUTION_EXTS) — hash pack + engine still check
             // them, but they cannot run on Windows by double-click.
             if !flagged && UNKNOWN_CAUTION_EXTS.contains(&ext.as_str()) {
-                out.push(make_finding(
-                    e,
-                    Verdict::HatiHati,
-                    "unknown_executable",
-                    "reason.unknownExecutable",
-                    Action::Review,
-                    sha.clone(),
-                ));
+                match publisher.check(&e.path, sha.as_deref()) {
+                    // Recognized publisher (valid Authenticode): no
+                    // caution row, just counted in the summary.
+                    PublisherVerdict::Valid { .. } => *known_publisher += 1,
+                    PublisherVerdict::Invalid { publisher } => {
+                        let mut f = make_finding(
+                            e,
+                            Verdict::HatiHati,
+                            "broken_signature",
+                            "reason.signatureBroken",
+                            Action::Review,
+                            sha.clone(),
+                        );
+                        f.detail = publisher;
+                        out.push(f);
+                    }
+                    PublisherVerdict::Unsigned => {
+                        out.push(make_finding(
+                            e,
+                            Verdict::HatiHati,
+                            "unknown_executable",
+                            "reason.unknownExecutable",
+                            Action::Review,
+                            sha.clone(),
+                        ));
+                    }
+                }
             }
         }
     }
@@ -714,6 +770,14 @@ pub fn worst_verdict(findings: &[Finding]) -> Verdict {
 /// plus a hash-pack check for every file type up to the size cap —
 /// a downloaded .txt/.pdf can still be a known-bad hash.
 pub fn scan_single_file(path: &Path, hashes: &dyn HashLookup) -> io::Result<Vec<Finding>> {
+    scan_single_file_with_publisher(path, hashes, &NoPublisherCheck)
+}
+
+pub fn scan_single_file_with_publisher(
+    path: &Path,
+    hashes: &dyn HashLookup,
+    publisher: &dyn PublisherCheck,
+) -> io::Result<Vec<Finding>> {
     let meta = fs::symlink_metadata(path)?;
     let entry = Entry {
         path: path.to_path_buf(),
@@ -727,7 +791,8 @@ pub fn scan_single_file(path: &Path, hashes: &dyn HashLookup) -> io::Result<Vec<
     };
     let root = path.parent().unwrap_or(path);
     let mut findings = Vec::new();
-    evaluate_dir(std::slice::from_ref(&entry), root, false, hashes, &mut findings);
+    let mut known_publisher = 0;
+    evaluate_dir(std::slice::from_ref(&entry), root, false, hashes, publisher, &mut known_publisher, &mut findings);
     let already_hash_flagged = findings.iter().any(|f| f.rule_id == "hash_known_bad");
     if !already_hash_flagged && entry.size <= HASH_MAX_BYTES {
         if let Ok(digests) = hash_file(path) {
@@ -772,6 +837,16 @@ pub fn scan_paths(
     progress: &mut dyn FnMut(Progress),
     cancel: &std::sync::atomic::AtomicBool,
 ) -> ScanReport {
+    scan_paths_with_publisher(roots, hashes, &NoPublisherCheck, progress, cancel)
+}
+
+pub fn scan_paths_with_publisher(
+    roots: &[PathBuf],
+    hashes: &dyn HashLookup,
+    publisher: &dyn PublisherCheck,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &std::sync::atomic::AtomicBool,
+) -> ScanReport {
     use std::sync::atomic::Ordering;
     let mut merged = ScanReport {
         root: roots
@@ -795,12 +870,13 @@ pub fn scan_paths(
                 current_path: p.current_path,
             });
         };
-        match scan_path_cancellable(root, hashes, &mut offset_progress, cancel) {
+        match scan_path_cancellable_with_publisher(root, hashes, publisher, &mut offset_progress, cancel) {
             Ok(r) => {
                 merged.scanned_files += r.scanned_files;
                 merged.scanned_dirs += r.scanned_dirs;
                 merged.skipped += r.skipped;
                 merged.cancelled |= r.cancelled;
+                merged.known_publisher_count += r.known_publisher_count;
                 merged.findings.extend(r.findings);
             }
             Err(_) => merged.skipped += 1,
@@ -816,6 +892,16 @@ pub fn scan_paths(
 pub fn scan_path_cancellable(
     root: &Path,
     hashes: &dyn HashLookup,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &std::sync::atomic::AtomicBool,
+) -> io::Result<ScanReport> {
+    scan_path_cancellable_with_publisher(root, hashes, &NoPublisherCheck, progress, cancel)
+}
+
+pub fn scan_path_cancellable_with_publisher(
+    root: &Path,
+    hashes: &dyn HashLookup,
+    publisher: &dyn PublisherCheck,
     progress: &mut dyn FnMut(Progress),
     cancel: &std::sync::atomic::AtomicBool,
 ) -> io::Result<ScanReport> {
@@ -839,7 +925,7 @@ pub fn scan_path_cancellable(
             attrs: file_attrs(root),
         };
         report.scanned_files = 1;
-        evaluate_dir(&[entry], root, true, hashes, &mut report.findings);
+        evaluate_dir(&[entry], root, true, hashes, publisher, &mut report.known_publisher_count, &mut report.findings);
         finish(&mut report);
         return Ok(report);
     }
@@ -890,7 +976,7 @@ pub fn scan_path_cancellable(
                 attrs: file_attrs(&item.path()),
             });
         }
-        evaluate_dir(&entries, root, is_root, hashes, &mut report.findings);
+        evaluate_dir(&entries, root, is_root, hashes, publisher, &mut report.known_publisher_count, &mut report.findings);
         // Yield briefly every ~256 files so a big drive scan never
         // starves Explorer on low-end PCs (below-normal thread
         // priority above does most of the work on Windows).
@@ -1496,4 +1582,72 @@ mod tests {
         assert!(report.danger_count >= 5, "{r:?}");
         let _ = fs::remove_dir_all(&dir);
     }
+    struct FixedPublisher(PublisherVerdict);
+    impl PublisherCheck for FixedPublisher {
+        fn check(&self, _path: &Path, _sha256: Option<&str>) -> PublisherVerdict {
+            self.0.clone()
+        }
+    }
+
+    fn scan_with_publisher(dir: &Path, verdict: PublisherVerdict) -> ScanReport {
+        scan_path_cancellable_with_publisher(
+            dir,
+            &BuiltinHashes,
+            &FixedPublisher(verdict),
+            &mut |_| {},
+            &std::sync::atomic::AtomicBool::new(false),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn signed_installer_recognized_by_publisher_no_caution() {
+        // Round 2: Sir's Downloads held 63 caution rows, nearly all
+        // legit signed installers (Firefox/Brave/AnyDesk/.msi).
+        let dir = temp_dir("publisher-valid");
+        write(&dir, "Downloads/Firefox Installer.exe", "MZ");
+        write(&dir, "Downloads/filmcraft.msi", "MSI");
+        let report = scan_with_publisher(
+            &dir,
+            PublisherVerdict::Valid {
+                publisher: Some("Mozilla Corporation".into()),
+            },
+        );
+        assert_eq!(report.findings.len(), 0, "{:?}", rules(&report));
+        assert_eq!(report.known_publisher_count, 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn broken_signature_is_distinct_caution() {
+        let dir = temp_dir("publisher-invalid");
+        write(&dir, "Downloads/setup.exe", "MZ tampered");
+        let report = scan_with_publisher(
+            &dir,
+            PublisherVerdict::Invalid {
+                publisher: Some("Example Corp".into()),
+            },
+        );
+        assert_eq!(report.caution_count, 1);
+        assert_eq!(report.known_publisher_count, 0);
+        let f = &report.findings[0];
+        assert_eq!(f.rule_id, "broken_signature");
+        assert_eq!(f.reason_code, "reason.signatureBroken");
+        assert_eq!(f.detail.as_deref(), Some("Example Corp"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unsigned_unknown_stays_caution_and_jar_dropped() {
+        let dir = temp_dir("publisher-unsigned");
+        write(&dir, "Downloads/echannelregservice_out.jar", "jar");
+        write(&dir, "Downloads/ereginhutani.jar", "jar");
+        write(&dir, "Downloads/mystery.exe", "MZ");
+        let report = scan_with_publisher(&dir, PublisherVerdict::Unsigned);
+        assert_eq!(report.caution_count, 1, "{:?}", rules(&report));
+        assert_eq!(report.findings[0].name, "mystery.exe");
+        assert_eq!(report.findings[0].rule_id, "unknown_executable");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
 }

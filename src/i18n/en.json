@@ -184,7 +184,8 @@
     "trustSub": "Files you marked Trust are not flagged again unless their content changes. Revoke trust if you change your mind.",
     "trustEmpty": "No trusted files yet.",
     "trustRevoke": "Revoke",
-    "trustRevoked": "Trust for {name} revoked."
+    "trustRevoked": "Trust for {name} revoked.",
+    "copyLogSub": "Plain-text report of the last scan to paste into chat for debugging."
   },
   "statusbar": {
     "database": "Database: built-in · signature pack coming",
@@ -205,7 +206,7 @@
     "pathPlaceholder": "Example: E:\\ or C:\\Users\\Name\\Downloads",
     "scanNow": "Scan Now",
     "scanning": "Scanning…",
-    "summary": "{files} files scanned · {danger} dangerous · {caution} caution",
+    "summary": "{files} files scanned · {danger} dangerous · {caution} caution · {known} known publisher",
     "noFindings": "No findings. This folder is clean.",
     "colFile": "File",
     "colReason": "Reason",
@@ -245,7 +246,14 @@
     "showUnknown": "Show the list",
     "hideUnknown": "Hide the list",
     "topReasons": "Top reasons: {reasons}",
-    "reasonGroup": "{reason} — {count} files"
+    "reasonGroup": "{reason} — {count} files",
+    "trustAll": "Trust all ({count})",
+    "trustAllConfirm": "Trust all {count} unrecognized programs? They will not be flagged again unless their content changes.",
+    "trustedAll": "{count} programs trusted.",
+    "copyLog": "Copy Scan Log",
+    "logCopiedSaved": "Scan log copied and saved to {path} — paste it into chat.",
+    "logSaved": "Scan log saved to {path}.",
+    "logCopied": "Scan log copied — paste it into chat."
   },
   "reason": {
     "hashKnownBad": "File fingerprint matches a known virus",
@@ -260,7 +268,8 @@
     "docNameExecutable": "Program using a document name — careful, this is not a document",
     "unknownExecutable": "Caution: this program is not recognized yet",
     "clamavFound": "Detected by the ClamAV engine",
-    "autostartScript": "Script that runs automatically when Windows starts — check it, is it yours?"
+    "autostartScript": "Script that runs automatically when Windows starts — check it, is it yours?",
+    "signatureBroken": "Caution: this program's publisher signature is broken — the file may have been tampered with"
   },
   "warnReason": {
     "neverScanned": "Never scanned yet",

@@ -3,6 +3,7 @@
 mod autostart;
 mod download;
 mod engine;
+mod publisher;
 #[allow(dead_code)]
 mod quarantine;
 #[allow(dead_code)]
@@ -104,6 +105,14 @@ impl AppState {
     fn trust_store(&self) -> Result<trust::TrustStore, String> {
         let dir = self.data_path().ok_or("app data dir not ready")?;
         Ok(trust::TrustStore::open(dir.join("trust.json")))
+    }
+    fn publisher_check(&self) -> publisher::CachedPublisherCheck {
+        // Cache lives in app data; before setup completes, a temp
+        // dir keeps behaviour correct (just uncached across runs).
+        let dir = self
+            .data_path()
+            .unwrap_or_else(std::env::temp_dir);
+        publisher::CachedPublisherCheck::open(&dir)
     }
     fn trusted_hashes(&self) -> std::collections::HashSet<String> {
         match self.data_path() {
@@ -334,7 +343,14 @@ fn run_scan(
     let combined = CombinedHashes {
         pack: pack_guard.as_ref(),
     };
-    let mut report = scanner::scan_paths(&roots, &combined, &mut progress, &state.cancel);
+    let publisher = state.publisher_check();
+    let mut report = scanner::scan_paths_with_publisher(
+        &roots,
+        &combined,
+        &publisher,
+        &mut progress,
+        &state.cancel,
+    );
     drop(pack_guard);
     // User-trusted files (by SHA-256) never appear as findings.
     scanner::apply_trust(&mut report, &state.trusted_hashes());
@@ -371,6 +387,7 @@ fn run_scan(
             "scanned_files": report.scanned_files,
             "danger": report.danger_count,
             "caution": report.caution_count,
+            "known_publisher": report.known_publisher_count,
             "cancelled": report.cancelled,
         }),
     );
@@ -607,6 +624,36 @@ fn trust_finding(
     state.save();
     emit_state(&app);
     Ok(entry)
+}
+
+/// "Percaya semua": trust every finding in a group at once (the
+/// unknown-program caution group). Same hash-keyed semantics.
+#[tauri::command]
+fn trust_findings(
+    ids: Vec<String>,
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<u64, String> {
+    let mut trusted = 0u64;
+    for id in &ids {
+        if trust_finding(id.clone(), app.clone(), state.clone()).is_ok() {
+            trusted += 1;
+        }
+    }
+    Ok(trusted)
+}
+
+/// Save the plain-text scan debug log Sir can paste into chat.
+/// Content is built by the frontend from the visible report.
+#[tauri::command]
+fn save_scan_log(text: String, app: AppHandle) -> Result<String, String> {
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|e| e.to_string())?;
+    let path = dir.join("jagapc-scan-log.txt");
+    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    Ok(path.to_string_lossy().into_owned())
 }
 
 #[tauri::command]
@@ -927,6 +974,7 @@ async fn deep_scan(
         skipped: 0,
         danger_count: findings.len() as u64,
         caution_count: 0,
+        known_publisher_count: 0,
         findings,
     };
     {
@@ -985,7 +1033,7 @@ fn check_download(app: &AppHandle, state: &Arc<AppState>, path: &Path, mode: Dow
         let combined = CombinedHashes {
             pack: pack_guard.as_ref(),
         };
-        match scanner::scan_single_file(path, &combined) {
+        match scanner::scan_single_file_with_publisher(path, &combined, &state.publisher_check()) {
             Ok(f) => f,
             Err(_) => return, // vanished mid-check; nothing to do
         }
@@ -1357,6 +1405,8 @@ pub fn run() {
             clean_findings,
             quarantine_finding,
             trust_finding,
+            trust_findings,
+            save_scan_log,
             list_trusted,
             revoke_trust,
             list_quarantine,

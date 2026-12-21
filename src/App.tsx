@@ -31,6 +31,7 @@ interface EngineStatus {
 interface ScanReport {
   root: string; cancelled: boolean; scanned_files: number; scanned_dirs: number;
   skipped: number; findings: Finding[]; danger_count: number; caution_count: number;
+  known_publisher_count: number;
 }
 interface CleanReport { dry_run: boolean; unhidden: number; quarantined: number; skipped: number; changes: unknown[] }
 interface QuarantineItem { id: string; original_path: string; name: string; size: number; sha256: string; verdict: string; rule_id: string; reason_code: string; quarantined_at_unix: number; source_scan: string; vault_file: string }
@@ -98,6 +99,8 @@ export default function App() {
   const [findingFilter, setFindingFilter] = useState<"all" | "danger" | "caution">("all");
   const [trusted, setTrusted] = useState<TrustEntry[]>([]);
   const [trustMsg, setTrustMsg] = useState<string | null>(null);
+  const [trustAllConfirm, setTrustAllConfirm] = useState<Finding[] | null>(null);
+  const [logMsg, setLogMsg] = useState<string | null>(null);
   const locale = resolveLocale(pref);
   const t = useMemo(() => messages[locale], [locale]);
   const state: StateKey = scanning ? "scan" : appState?.state ?? "warn";
@@ -224,6 +227,68 @@ export default function App() {
       setCleanMsg(fmt(t.scanReal.trustedItem, { name: f.name }));
       void refreshState(); void refreshTrusted();
     } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+  };
+  const trustAll = async (group: Finding[]) => {
+    setTrustAllConfirm(null);
+    try {
+      const n = await invoke<number>("trust_findings", { ids: group.map((f) => f.id) });
+      const ids = new Set(group.map((f) => f.id));
+      setReport((prev) => recount(prev, (prev?.findings ?? []).filter((x) => !ids.has(x.id))));
+      setCleanMsg(fmt(t.scanReal.trustedAll, { count: n }));
+      void refreshState(); void refreshTrusted();
+    } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+  };
+  // Plain-text debug log Sir can paste into chat: versions, counts,
+  // every finding (verdict/reason/path; hash only for danger).
+  const buildScanLog = (): string => {
+    const lines: string[] = [];
+    lines.push("JagaPC scan log");
+    lines.push(`time: ${new Date().toISOString()}`);
+    lines.push(`app: ${appState?.app_version ?? "?"} (${appState?.channel ?? "?"})`);
+    const pk = appState?.pack;
+    lines.push(`database: ${pk?.installed ? `${pk.version ?? "?"} signed=${pk.signed} hashes=${pk.total}` : "builtin"}`);
+    const en = appState?.engine;
+    lines.push(`engine: ${en?.state ?? "?"}${en?.version ? ` ${en.version}` : ""}`);
+    lines.push(`trusted files: ${trusted.length}`);
+    if (report) {
+      lines.push(`roots: ${report.root}`);
+      lines.push(`scanned: ${report.scanned_files} files, ${report.scanned_dirs} dirs, skipped ${report.skipped}, cancelled=${report.cancelled}`);
+      lines.push(`danger: ${report.danger_count}, caution: ${report.caution_count}, known publisher: ${report.known_publisher_count ?? 0}`);
+      lines.push("findings:");
+      for (const f of report.findings) {
+        lines.push(`- [${f.verdict}] ${f.rule_id} ${f.reason_code} ${f.path}` +
+          (f.detail ? ` (${f.detail})` : "") +
+          (f.verdict === "berbahaya" && f.sha256 ? ` sha256=${f.sha256}` : ""));
+      }
+      if (report.findings.length === 0) lines.push("- none");
+    } else if (last) {
+      lines.push(`last scan: ${last.root} files=${last.scanned_files} danger=${last.danger_count} caution=${last.caution_count} cancelled=${last.cancelled}`);
+      lines.push("findings: (run a scan first for the full list)");
+    } else {
+      lines.push("scan: none yet");
+    }
+    return lines.join("\n");
+  };
+  const copyScanLog = async () => {
+    const text = buildScanLog();
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { copied = document.execCommand("copy"); } catch { copied = false; }
+      ta.remove();
+    }
+    try {
+      const path = await invoke<string>("save_scan_log", { text });
+      setLogMsg(fmt(copied ? t.scanReal.logCopiedSaved : t.scanReal.logSaved, { path }));
+    } catch (e) {
+      setLogMsg(copied ? t.scanReal.logCopied : fmt(t.scanReal.error, { message: String(e) }));
+    }
   };
   const refreshTrusted = useCallback(async () => {
     try { setTrusted(await invoke<TrustEntry[]>("list_trusted")); } catch { /* browser dev */ }
@@ -457,6 +522,19 @@ export default function App() {
     return next;
   });
   const findingsTable = report && report.findings.length > 0 && (<>
+    {trustAllConfirm && (
+      <div className="alert warn">
+        <div className="ic"><LampIcon state="warn" /></div>
+        <div>
+          <b>{fmt(t.scanReal.trustAllConfirm, { count: trustAllConfirm.length })}</b>
+          <div className="actions" style={{ marginTop: 8 }}>
+            <button className="btn primary" onClick={() => void trustAll(trustAllConfirm)}>
+              {t.quarantine.confirmYes}</button>
+            <button className="btn" onClick={() => setTrustAllConfirm(null)}>
+              {t.quarantine.confirmNo}</button>
+          </div>
+        </div>
+      </div>)}
     <div className="chk"><span className="tx"><small>
       {fmt(t.scanReal.topReasons, { reasons: topReasons })}</small></span></div>
     <div className="actions" role="group" aria-label={t.scanReal.filterLabel}>
@@ -483,8 +561,13 @@ export default function App() {
                   {code === "reason.unknownExecutable" && <><br /><small>{t.scanReal.unknownGroupSub}</small></>}</td>
                 <td>{reasonText(code)}</td>
                 <td className="amber"><b>{t.scanReal.verdict.hati_hati}</b><br />
+                  <span className="actions">
                   <button className="btn sm" onClick={() => toggleReason(code)}>
                     {expanded ? t.scanReal.hideUnknown : t.scanReal.showUnknown}</button>
+                  {code === "reason.unknownExecutable" && (
+                    <button className="btn sm" onClick={() => setTrustAllConfirm(group)}>
+                      {fmt(t.scanReal.trustAll, { count: group.length })}</button>)}
+                  </span>
                 </td></tr>)}
             {expanded && group.map(findingRow)}
           </Fragment>);
@@ -738,17 +821,21 @@ export default function App() {
             {report.cancelled && <p className="sub">{t.scanReal.cancelled}</p>}
             <p className="sub">{fmt(t.scanReal.summary, {
               files: report.scanned_files, danger: report.danger_count, caution: report.caution_count,
+              known: report.known_publisher_count ?? 0,
             })}</p>
             {report.findings.length === 0
               ? <div className="alert ok"><div className="ic"><LampIcon state="ok" /></div>
                   <div><b>{t.scanReal.noFindings}</b></div></div>
               : findingsTable}
-            {report.findings.length > 0 && (
-              <div className="actions">
+            <div className="actions">
+              {report.findings.length > 0 && (
                 <button className="btn danger" onClick={runClean}>
                   <BtnIcon name="broom" />{t.scanReal.cleanRestore}
-                </button>
-              </div>)}
+                </button>)}
+              <button className="btn" onClick={() => void copyScanLog()}>
+                {t.scanReal.copyLog}</button>
+            </div>
+            {logMsg && <p className="note">{logMsg}</p>}
             {cleanMsg && <p className="note">{cleanMsg}</p>}
           </>)}
         </>)}
@@ -897,6 +984,11 @@ export default function App() {
               <span className="st"><button className="btn" onClick={() => void checkUpdate()}>
                 <BtnIcon name="db" />{t.settings.checkUpdate}</button></span></div>
             {updateMsg && <div className="chk"><span className="tx"><small>{updateMsg}</small></span></div>}
+            <div className="chk"><span className="tx"><b>{t.scanReal.copyLog}</b>
+              <small>{t.settings.copyLogSub}</small></span>
+              <span className="st"><button className="btn" onClick={() => void copyScanLog()}>
+                {t.scanReal.copyLog}</button></span></div>
+            {logMsg && <div className="chk"><span className="tx"><small>{logMsg}</small></span></div>}
           </fieldset>
           <p className="note">{t.settings.engineNote}</p>
         </>)}
