@@ -87,3 +87,10 @@ counted in `known_publisher`.
   stays a GUI action); CLI verdicts are rules + hash pack + publisher.
 - Stability: exit codes, verdict strings, and JSON field names above
   are the contract; new fields may be added.
+- **No console window**: spawn with piped stdout/stdin (and, on
+  Windows, `CREATE_NO_WINDOW` in `STARTUPINFO`/process creation flags)
+  and JagaPC stays invisible — it only attaches to a parent console
+  for a human running it interactively in a terminal, and never
+  allocates a console of its own. Danger verdicts are also written to
+  JagaPC's audit log (`cli_danger`), so blocks show in the GUI
+  history (Karantina → Catatan Terakhir).

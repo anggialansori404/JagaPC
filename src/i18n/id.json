@@ -346,7 +346,8 @@
     "download_dismissed": "Peringatan unduhan diabaikan",
     "app_update_installing": "Update aplikasi dipasang",
     "trust_added": "File dipercaya",
-    "trust_revoked": "Kepercayaan file dicabut"
+    "trust_revoked": "Kepercayaan file dicabut",
+    "cli_danger": "File berbahaya diblokir (scan saat copy)"
   },
   "database": {
     "updated": "Database diperbarui: versi {version}, {count} tanda tangan.",

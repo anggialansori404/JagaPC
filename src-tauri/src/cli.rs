@@ -9,6 +9,7 @@
 
 use crate::publisher::CachedPublisherCheck;
 use crate::scanner::{self, CombinedHashes, ScanReport, Verdict};
+use crate::quarantine::AuditLog;
 use crate::{sigpack, trust};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -156,27 +157,99 @@ fn result_json(path: &str, report: &ScanReport) -> serde_json::Value {
     })
 }
 
+/// What a standard handle points at, for the console-attach decision.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub enum StdKind {
+    /// No handle (GUI-subsystem process started from a terminal, or
+    /// spawned with no stdio): output would vanish without a console.
+    Missing,
+    /// Pipe: another app (e.g. MangCopy) is capturing our output.
+    Pipe,
+    /// Real console device.
+    Char,
+    /// Redirected to a file.
+    Disk,
+    Unknown,
+}
+
+/// Attach to the parent console ONLY for a human at a terminal: stdout
+/// missing and stdin not a pipe, and never in machine modes
+/// (--json/--json-lines/--stdin-paths). When a spawner pipes our stdout
+/// the handle is already valid and attaching would flash a console
+/// window. We never AllocConsole — no new window is ever created.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn should_attach_console(stdout: StdKind, stdin: StdKind, machine_mode: bool) -> bool {
+    !machine_mode && stdout == StdKind::Missing && stdin != StdKind::Pipe
+}
+
 #[cfg(windows)]
-fn attach_parent_console() {
-    use windows_sys::Win32::System::Console::{AttachConsole, ATTACH_PARENT_PROCESS};
+fn std_kind(which: u32) -> StdKind {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileType, FILE_TYPE_CHAR, FILE_TYPE_DISK, FILE_TYPE_PIPE,
+    };
+    use windows_sys::Win32::System::Console::GetStdHandle;
     unsafe {
-        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        let handle = GetStdHandle(which);
+        if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+            return StdKind::Missing;
+        }
+        match GetFileType(handle) {
+            FILE_TYPE_PIPE => StdKind::Pipe,
+            FILE_TYPE_CHAR => StdKind::Char,
+            FILE_TYPE_DISK => StdKind::Disk,
+            _ => StdKind::Unknown,
+        }
+    }
+}
+
+#[cfg(windows)]
+fn maybe_attach_parent_console(machine_mode: bool) {
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, ATTACH_PARENT_PROCESS, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+    };
+    if should_attach_console(std_kind(STD_OUTPUT_HANDLE), std_kind(STD_INPUT_HANDLE), machine_mode) {
+        unsafe {
+            let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+        }
     }
 }
 #[cfg(not(windows))]
-fn attach_parent_console() {}
+fn maybe_attach_parent_console(_machine_mode: bool) {}
+
+/// Record CLI danger verdicts in the GUI audit log, so blocks made for
+/// other apps (MangCopy scan-while-copy) show in JagaPC history even
+/// though no JagaPC window opened. One entry per danger finding.
+pub fn audit_danger_findings(data_dir: &Path, report: &ScanReport) {
+    let log = AuditLog::open(data_dir.join("audit.jsonl"));
+    for f in report.findings.iter().filter(|f| f.verdict == Verdict::Berbahaya) {
+        log.append(
+            "cli_danger",
+            serde_json::json!({
+                "name": f.name,
+                "path": f.path,
+                "rule_id": f.rule_id,
+                "reason_code": f.reason_code,
+                "source": "cli",
+            }),
+        );
+    }
+}
 
 /// Entry from main() when argv[1] == "scan". Returns the exit code.
 pub fn run(args: &[String]) -> i32 {
-    attach_parent_console();
     let parsed = match parse_args(args) {
         Ok(p) => p,
         Err(e) => {
+            maybe_attach_parent_console(false);
             eprintln!("{e}");
             return EXIT_ERROR;
         }
     };
-    let scanner = Scanner::open(data_dir());
+    maybe_attach_parent_console(parsed.json || parsed.json_lines || parsed.stdin_paths);
+    let dir = data_dir();
+    let scanner = Scanner::open(dir.clone());
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
 
@@ -202,6 +275,7 @@ pub fn run(args: &[String]) -> i32 {
     for p in &paths {
         match scanner.scan(Path::new(p)) {
             Ok(report) => {
+                audit_danger_findings(&dir, &report);
                 let v = result_json(p, &report);
                 worst = worst.max(v["exit_code"].as_i64().unwrap_or(0) as i32);
                 if parsed.json_lines {
@@ -263,6 +337,42 @@ mod tests {
         assert_eq!(exit_code_for(Verdict::Aman), 0);
         assert_eq!(exit_code_for(Verdict::HatiHati), 1);
         assert_eq!(exit_code_for(Verdict::Berbahaya), 2);
+    }
+
+    #[test]
+    fn console_attach_only_for_terminal_humans() {
+        // MangCopy spawn: piped stdout + stdin paths -> never attach.
+        assert!(!should_attach_console(StdKind::Pipe, StdKind::Pipe, true));
+        assert!(!should_attach_console(StdKind::Pipe, StdKind::Missing, false));
+        // Machine modes never attach, whatever the handles.
+        assert!(!should_attach_console(StdKind::Missing, StdKind::Missing, true));
+        // Redirected to file: output already has a home.
+        assert!(!should_attach_console(StdKind::Disk, StdKind::Missing, false));
+        // Human in cmd/PowerShell: GUI subsystem, no stdout handle.
+        assert!(should_attach_console(StdKind::Missing, StdKind::Missing, false));
+        assert!(should_attach_console(StdKind::Missing, StdKind::Char, false));
+    }
+
+    #[test]
+    fn cli_danger_writes_audit_entry() {
+        let dir = std::env::temp_dir().join(format!("jagapc-cli-audit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let scanner = Scanner::open(dir.join("data"));
+        let danger = dir.join("invoice.pdf.exe");
+        std::fs::write(&danger, b"MZ fake").unwrap();
+        let report = scanner.scan(&danger).unwrap();
+        audit_danger_findings(&dir.join("data"), &report);
+        let entries = AuditLog::open(dir.join("data/audit.jsonl")).read_all();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].event, "cli_danger");
+        assert_eq!(entries[0].detail["name"], "invoice.pdf.exe");
+        // Clean report adds nothing.
+        let clean = dir.join("notes.txt");
+        std::fs::write(&clean, b"hi").unwrap();
+        audit_danger_findings(&dir.join("data"), &scanner.scan(&clean).unwrap());
+        assert_eq!(AuditLog::open(dir.join("data/audit.jsonl")).read_all().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

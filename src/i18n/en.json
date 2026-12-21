@@ -346,7 +346,8 @@
     "download_dismissed": "Download warning dismissed",
     "app_update_installing": "App update installed",
     "trust_added": "File trusted",
-    "trust_revoked": "File trust revoked"
+    "trust_revoked": "File trust revoked",
+    "cli_danger": "Dangerous file blocked (scan while copying)"
   },
   "database": {
     "updated": "Database updated: version {version}, {count} signatures.",
