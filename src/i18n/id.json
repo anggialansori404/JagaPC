@@ -289,11 +289,14 @@
     "ageYears": "{count} tahun lalu",
     "dupGroup": "{name} · {count} file",
     "dupGroupSub": "File yang sama beberapa kali (salinan/versi lama).",
-    "deepLoading": "Memuat database virus ke memori — bagian paling lama, biasanya di bawah semenit… ({elapsed})",
+    "deepLoading": "Memuat database virus ke memori — di PC lambat bisa 1–3 menit, sekali saja lalu mesin tetap hangat… ({elapsed})",
     "deepDatabase": "Database virus belum ada — mengunduh otomatis (freshclam)… ({elapsed})",
     "deepReady": "Mesin siap — Scan Lengkap langsung jalan.",
     "vanishedNote": "{n} file hilang saat scan (mungkin dikarantina Defender) — dilewati, scan tetap selesai.",
-    "cachedNote": "{n} file tidak berubah, dilewati dari cache scan."
+    "cachedNote": "{n} file tidak berubah, dilewati dari cache scan.",
+    "deepConnFailed": "Mesin ClamAV terputus di tengah scan dan gagal disambung ulang. Coba lagi; kalau tetap gagal, periksa log di bawah ini. {message}",
+    "deepRestarting": "Koneksi ke mesin terputus — menyalakan ulang mesin ClamAV… ({elapsed})",
+    "deepProgressLine": "{files}/{total} file diperiksa · {percent}% · {findings} temuan"
   },
   "reason": {
     "hashKnownBad": "Sidik jari file cocok dengan virus yang dikenal",

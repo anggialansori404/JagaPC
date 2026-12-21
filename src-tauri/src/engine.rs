@@ -15,11 +15,11 @@
 
 use serde::Serialize;
 use std::fs;
-use std::io::{self, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -455,15 +455,32 @@ pub struct DeepScanOutcome {
     pub hits: Vec<ClamdHit>,
     pub scanned: u64,
     pub vanished: Vec<String>,
+    pub cancelled: bool,
+}
+
+/// Live deep-scan progress: emitted per completed file batch so
+/// the progress bar actually moves (CONTSCAN gave nothing until
+/// the very end — Sir watched a frozen bar for 4:57).
+#[derive(Debug, Clone, Default)]
+pub struct DeepProgress {
+    pub done: u64,
+    pub total: u64,
+    pub findings: u64,
+    pub current_path: String,
 }
 
 /// Parse a full clamd reply (pure, unit-tested): FOUND -> hit,
 /// OK -> scanned, ERROR -> vanished (path kept for the log).
 pub fn parse_clamd_outcome(text: &str) -> DeepScanOutcome {
     let mut out = DeepScanOutcome::default();
-    for line in text.lines() {
+    for line in text.split('\0').flat_map(|c| c.lines()) {
         let line = line.trim().trim_end_matches('\0').trim();
         if line.is_empty() { continue; }
+        // IDSESSION replies are prefixed "<id>: ".
+        let line = match line.split_once(": ") {
+            Some((id, rest)) if !id.is_empty() && id.chars().all(|c| c.is_ascii_digit()) => rest,
+            _ => line,
+        };
         if line.ends_with(" FOUND") {
             out.scanned += 1;
             out.hits.extend(parse_clamd_reply(line));
@@ -478,20 +495,144 @@ pub fn parse_clamd_outcome(text: &str) -> DeepScanOutcome {
     out
 }
 
-fn clamd_command(command: &str) -> io::Result<String> {
-    let mut stream = TcpStream::connect(("127.0.0.1", CLAMD_PORT))?;
-    stream.set_read_timeout(Some(Duration::from_secs(600)))?;
-    // z-prefixed commands are NUL-terminated.
-    stream.write_all(format!("z{command}\0").as_bytes())?;
-    let mut reply = String::new();
-    BufReader::new(stream).read_to_string(&mut reply)?;
-    Ok(reply)
+/// Connect with a bounded timeout. Plain TcpStream::connect to a
+/// hung/stale clamd blocks for the OS default (~21s+) and surfaces
+/// as os error 10060 — the exact failure Sir hit.
+fn clamd_connect(timeout: Duration) -> io::Result<TcpStream> {
+    let addr = SocketAddr::from(([127, 0, 0, 1], CLAMD_PORT));
+    TcpStream::connect_timeout(&addr, timeout)
 }
 
+/// Health check with tight timeouts: a clamd that cannot answer
+/// PING in 3s is hung or still loading — either way, not ready.
+/// (The old shared helper gave PING a 600s read timeout, so one
+/// ping could stall ensure_daemon for ten minutes.)
 fn clamd_ping() -> bool {
-    clamd_command("PING")
-        .map(|r| r.trim().trim_end_matches('\0').trim() == "PONG")
+    let Ok(mut stream) = clamd_connect(Duration::from_secs(2)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(3)));
+    if stream.write_all(b"zPING\0").is_err() {
+        return false;
+    }
+    let mut reply = String::new();
+    BufReader::new(stream)
+        .read_line(&mut reply)
+        .map(|_| reply.trim().trim_end_matches('\0').trim() == "PONG")
         .unwrap_or(false)
+}
+
+/// Connection-class failures worth one engine restart + retry:
+/// clamd died, was reaped mid-scan, or the socket timed out
+/// (Windows os error 10060 = WSAETIMEDOUT).
+pub fn is_connection_error(e: &io::Error) -> bool {
+    matches!(
+        e.kind(),
+        io::ErrorKind::TimedOut
+            | io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::BrokenPipe
+            | io::ErrorKind::UnexpectedEof
+            | io::ErrorKind::NotConnected
+    ) || e.raw_os_error() == Some(10060)
+}
+
+/// Enumerate scan targets symlink-safely (unreadable entries are
+/// skipped, never fatal). Knowing the total upfront is what makes
+/// percent progress possible.
+pub fn enumerate_files(target: &Path) -> Vec<PathBuf> {
+    if !target.is_dir() {
+        return vec![target.to_path_buf()];
+    }
+    let mut files = Vec::new();
+    let mut stack = vec![target.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(read) = fs::read_dir(&dir) else { continue };
+        for entry in read.flatten() {
+            let path = entry.path();
+            let Ok(md) = fs::symlink_metadata(&path) else { continue };
+            if md.file_type().is_symlink() {
+                continue;
+            }
+            if md.is_dir() {
+                stack.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+/// Scan files[from..] over one clamd IDSESSION: pipelined batches
+/// of SCAN commands, replies read as they complete (ids allow
+/// out-of-order), progress emitted per reply. No read timeout —
+/// one huge archive may legitimately take minutes; cancel is
+/// checked between batches and closes the session.
+/// Returns (outcome, next_index) so a connection failure can
+/// resume after an engine restart instead of starting over.
+fn clamd_session_scan(
+    files: &[PathBuf],
+    from: usize,
+    daemon: &Daemon,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(DeepProgress),
+    outcome: &mut DeepScanOutcome,
+) -> io::Result<usize> {
+    const BATCH: usize = 16;
+    let mut stream = clamd_connect(Duration::from_secs(5))?;
+    stream.set_read_timeout(None)?;
+    stream.set_write_timeout(Some(Duration::from_secs(10)))?;
+    stream.write_all(b"zIDSESSION\0")?;
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut idx = from;
+    while idx < files.len() {
+        if cancel.load(Ordering::Relaxed) {
+            outcome.cancelled = true;
+            let _ = stream.write_all(b"zEND\0");
+            return Ok(idx);
+        }
+        let batch_end = (idx + BATCH).min(files.len());
+        for f in &files[idx..batch_end] {
+            stream.write_all(format!("zSCAN {}\0", f.to_string_lossy()).as_bytes())?;
+        }
+        stream.flush()?;
+        let mut received = 0;
+        while received < batch_end - idx {
+            let mut buf = Vec::new();
+            let n = reader.read_until(0, &mut buf)?;
+            if n == 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "clamd closed the session mid-scan",
+                ));
+            }
+            let text = String::from_utf8_lossy(&buf);
+            let part = parse_clamd_outcome(&text);
+            outcome.scanned += part.scanned;
+            outcome.vanished.extend(part.vanished);
+            let current = part
+                .hits
+                .first()
+                .map(|h| h.path.clone())
+                .unwrap_or_else(|| files[idx + received].to_string_lossy().into_owned());
+            outcome.hits.extend(part.hits);
+            received += 1;
+            daemon.touch();
+            progress(DeepProgress {
+                done: (idx + received) as u64,
+                total: files.len() as u64,
+                findings: outcome.hits.len() as u64,
+                current_path: current,
+            });
+        }
+        idx = batch_end;
+    }
+    let _ = stream.write_all(b"zEND\0");
+    Ok(idx)
 }
 
 /// Warm daemon handle: started on demand / warm-up, stopped after
@@ -504,6 +645,9 @@ pub struct Daemon {
     start_lock: Mutex<()>,
     /// Set by cancel_warm(): aborts an in-progress warm-up load.
     cancel: AtomicBool,
+    /// Deep scans in flight. The keep-warm reaper must never stop
+    /// clamd mid-scan (it killed long scans -> os error 10060).
+    busy: AtomicUsize,
 }
 
 impl Daemon {
@@ -513,6 +657,7 @@ impl Daemon {
             last_used: Mutex::new(Instant::now()),
             start_lock: Mutex::new(()),
             cancel: AtomicBool::new(false),
+            busy: AtomicUsize::new(0),
         }
     }
     pub fn touch(&self) {
@@ -533,6 +678,17 @@ impl Daemon {
     pub fn running(&self) -> bool {
         self.child.lock().unwrap().is_some()
     }
+    pub fn begin_scan(&self) {
+        self.busy.fetch_add(1, Ordering::Relaxed);
+        self.touch();
+    }
+    pub fn end_scan(&self) {
+        self.busy.fetch_sub(1, Ordering::Relaxed);
+        self.touch();
+    }
+    pub fn busy(&self) -> bool {
+        self.busy.load(Ordering::Relaxed) > 0
+    }
 }
 
 impl Default for Daemon {
@@ -545,6 +701,31 @@ impl Default for Daemon {
 pub fn db_present(dir: &Path) -> bool {
     let has = |stem: &str| ["cvd", "cld"].iter().any(|e| dir.join(format!("{stem}.{e}")).exists());
     has("main") && has("daily")
+}
+
+/// Remove stale duplicate signature files: when both main.cvd and
+/// main.cld exist (freshclam incremental update beside the original
+/// download), clamd parses BOTH — doubling load time on slow PCs.
+/// Keep the newer file per stem, delete the older. Managed dir only
+/// (caller checks), never a system install's database.
+pub fn prune_duplicate_db(dir: &Path) -> usize {
+    let mut removed = 0;
+    for stem in ["main", "daily", "bytecode"] {
+        let cvd = dir.join(format!("{stem}.cvd"));
+        let cld = dir.join(format!("{stem}.cld"));
+        if cvd.exists() && cld.exists() {
+            let mtime = |p: &Path| {
+                fs::metadata(p)
+                    .and_then(|m| m.modified())
+                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH)
+            };
+            let stale = if mtime(&cvd) >= mtime(&cld) { &cld } else { &cvd };
+            if fs::remove_file(stale).is_ok() {
+                removed += 1;
+            }
+        }
+    }
+    removed
 }
 
 /// Locate a usable database: managed dir first, then beside clamd
@@ -638,10 +819,18 @@ fn ensure_daemon(
         }
         None => db_dir(data_dir),
     };
+    // One DB set only: prune cvd+cld duplicates in our managed
+    // database dir so clamd never parses the same signatures twice.
+    if db.starts_with(managed_dir(data_dir)) {
+        prune_duplicate_db(&db);
+    }
     fs::create_dir_all(managed_dir(data_dir))?;
     let conf = managed_dir(data_dir).join("clamd.conf");
     fs::write(&conf, clamd_conf_with_db(data_dir, &db))?;
     progress("starting");
+    // A previous child that no longer answers PING is hung or dead;
+    // stop it so the new clamd can bind the port (stale-port guard).
+    daemon.stop();
     // Silent spawn: no console window; startup output goes to a
     // log file (clamd.conf LogFile covers runtime logging).
     let stdout_log = fs::OpenOptions::new()
@@ -674,11 +863,57 @@ fn ensure_daemon(
         })?;
     *daemon.child.lock().unwrap() = Some(child);
     progress("loading");
-    // Database load takes a while (~1.2 GB); wait up to 3 minutes.
-    let deadline = Instant::now() + Duration::from_secs(180);
+    // Database load is genuinely slow on some PCs (Sir: 2:44 and
+    // counting). Readiness is activity-based: base 3 minutes,
+    // extended while clamd.log keeps growing (it logs each .cvd
+    // as it parses), hard cap 10 minutes. Log lines surface as
+    // progress detail so the wait is legible, not a frozen lie.
+    let log_path = managed_dir(data_dir).join("clamd.log");
+    let started = Instant::now();
+    let mut last_activity = Instant::now();
+    let mut last_log_len: u64 = fs::metadata(&log_path).map(|m| m.len()).unwrap_or(0);
+    let mut last_detail = String::new();
     loop {
         if clamd_ping() {
             break;
+        }
+        // clamd died during load: fail fast with its log, don't
+        // wait out the deadline.
+        let child_dead = daemon
+            .child
+            .lock()
+            .unwrap()
+            .as_mut()
+            .map(|c| matches!(c.try_wait(), Ok(Some(_))))
+            .unwrap_or(false);
+        if child_dead {
+            daemon.stop();
+            return Err(io::Error::other(format!(
+                "engine_connection_failed: clamd berhenti saat memuat database.{}",
+                engine_log_tail(data_dir)
+            )));
+        }
+        if let Ok(meta) = fs::metadata(&log_path) {
+            if meta.len() != last_log_len {
+                last_log_len = meta.len();
+                last_activity = Instant::now();
+                if let Ok(text) = fs::read_to_string(&log_path) {
+                    let detail = log_tail(&text, 1);
+                    // Strip clamd's timestamp prefix for display.
+                    let detail = detail
+                        .split_once(" -> ")
+                        .map(|(_, rest)| rest)
+                        .unwrap_or(&detail)
+                        .trim()
+                        .chars()
+                        .take(90)
+                        .collect::<String>();
+                    if !detail.is_empty() && detail != last_detail {
+                        last_detail = detail.clone();
+                        progress(&format!("loading:{detail}"));
+                    }
+                }
+            }
         }
         if !must_finish && daemon.cancel.load(Ordering::Relaxed) {
             daemon.stop();
@@ -687,12 +922,15 @@ fn ensure_daemon(
                 "engine warm-up cancelled",
             ));
         }
-        if Instant::now() > deadline {
+        let idle_limit = Duration::from_secs(180);
+        let hard_cap = Duration::from_secs(600);
+        if last_activity.elapsed() > idle_limit || started.elapsed() > hard_cap {
             daemon.stop();
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "clamd did not become ready (database missing? run engine update)",
-            ));
+            return Err(io::Error::other(format!(
+                "engine_connection_failed: clamd tidak siap setelah {} detik (database mungkin rusak — coba Update Mesin di Pengaturan).{}",
+                started.elapsed().as_secs(),
+                engine_log_tail(data_dir)
+            )));
         }
         std::thread::sleep(Duration::from_millis(400));
     }
@@ -724,24 +962,68 @@ pub fn deep_scan(
     daemon: &Daemon,
     target: &Path,
     progress: &mut dyn FnMut(&str),
+    scan_progress: &mut dyn FnMut(DeepProgress),
+    cancel: &AtomicBool,
 ) -> io::Result<DeepScanOutcome> {
-    // Target already gone (Defender beat us to it): finish with a
-    // vanished note instead of an os error 2 dead-end.
     if !target.exists() {
         return Ok(DeepScanOutcome {
             hits: Vec::new(),
             scanned: 0,
             vanished: vec![target.to_string_lossy().into_owned()],
+            cancelled: false,
         });
     }
+    daemon.begin_scan();
+    let result = deep_scan_inner(data_dir, daemon, target, progress, scan_progress, cancel);
+    daemon.end_scan();
+    result
+}
+
+fn deep_scan_inner(
+    data_dir: &Path,
+    daemon: &Daemon,
+    target: &Path,
+    progress: &mut dyn FnMut(&str),
+    scan_progress: &mut dyn FnMut(DeepProgress),
+    cancel: &AtomicBool,
+) -> io::Result<DeepScanOutcome> {
     ensure_daemon(data_dir, daemon, true, progress)?;
     progress("scanning");
-    let verb = if target.is_dir() { "CONTSCAN" } else { "SCAN" };
-    let reply = clamd_command(&format!("{verb} {}", target.to_string_lossy()))?;
-    daemon.touch();
-    // Per-file ERROR lines (vanished / access denied mid-scan) are
-    // collected as skipped — they never abort the whole job.
-    Ok(parse_clamd_outcome(&reply))
+    let files = enumerate_files(target);
+    scan_progress(DeepProgress {
+        done: 0,
+        total: files.len() as u64,
+        findings: 0,
+        current_path: target.to_string_lossy().into_owned(),
+    });
+    let mut outcome = DeepScanOutcome::default();
+    let mut idx = 0;
+    let mut restarted = false;
+    loop {
+        match clamd_session_scan(&files, idx, daemon, cancel, scan_progress, &mut outcome) {
+            Ok(next) => {
+                idx = next;
+                break;
+            }
+            Err(e) if is_connection_error(&e) && !restarted && !outcome.cancelled => {
+                // clamd died / socket timed out mid-scan: restart
+                // once and resume from the last completed file.
+                restarted = true;
+                progress("restarting");
+                daemon.stop();
+                ensure_daemon(data_dir, daemon, true, progress)?;
+                progress("scanning");
+            }
+            Err(e) => {
+                return Err(io::Error::other(format!(
+                    "engine_connection_failed: {e}{}",
+                    engine_log_tail(data_dir)
+                )));
+            }
+        }
+    }
+    let _ = idx;
+    Ok(outcome)
 }
 
 #[cfg(test)]
@@ -820,6 +1102,76 @@ mod tests {
         assert!(!version_lt("1.5.5", "1.5.5"));
         assert!(!version_lt("1.5.10", "1.5.5"));
         assert!(version_lt("1.5", "1.5.5"));
+    }
+
+    #[test]
+    fn connection_error_classification() {
+        // Windows WSAETIMEDOUT, the reported failure.
+        assert!(is_connection_error(&io::Error::from_raw_os_error(10060)));
+        assert!(is_connection_error(&io::Error::new(
+            io::ErrorKind::ConnectionReset,
+            "reset"
+        )));
+        assert!(is_connection_error(&io::Error::new(
+            io::ErrorKind::ConnectionRefused,
+            "refused"
+        )));
+        assert!(!is_connection_error(&io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "denied"
+        )));
+    }
+
+    #[test]
+    fn daemon_busy_blocks_reaper() {
+        let d = Daemon::new();
+        assert!(!d.busy());
+        d.begin_scan();
+        assert!(d.busy());
+        d.begin_scan();
+        d.end_scan();
+        assert!(d.busy());
+        d.end_scan();
+        assert!(!d.busy());
+    }
+
+    #[test]
+    fn prune_duplicate_db_keeps_newer() {
+        let dir = std::env::temp_dir().join(format!("jagapc-dbprune-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("main.cvd"), b"old").unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        fs::write(dir.join("main.cld"), b"new").unwrap();
+        fs::write(dir.join("daily.cvd"), b"only").unwrap();
+        assert_eq!(prune_duplicate_db(&dir), 1);
+        assert!(!dir.join("main.cvd").exists());
+        assert!(dir.join("main.cld").exists());
+        assert!(dir.join("daily.cvd").exists());
+        assert_eq!(prune_duplicate_db(&dir), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn session_reply_ids_stripped() {
+        let reply = "1: D:\\a.exe: OK\0 2: D:\\b.exe: Win.Trojan.Agent-1 FOUND\0 3: D:\\c.exe: No such file ERROR";
+        let out = parse_clamd_outcome(reply);
+        assert_eq!(out.scanned, 2);
+        assert_eq!(out.hits.len(), 1);
+        assert_eq!(out.hits[0].path, "D:\\b.exe");
+        assert_eq!(out.vanished, vec!["D:\\c.exe".to_string()]);
+    }
+
+    #[test]
+    fn enumerate_files_counts_tree() {
+        let dir = std::env::temp_dir().join(format!("jagapc-enum-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("sub")).unwrap();
+        fs::write(dir.join("a.txt"), b"x").unwrap();
+        fs::write(dir.join("sub/b.txt"), b"x").unwrap();
+        assert_eq!(enumerate_files(&dir).len(), 2);
+        assert_eq!(enumerate_files(&dir.join("a.txt")).len(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

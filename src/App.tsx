@@ -61,7 +61,7 @@ interface AppStateView {
   pack: PackInfo; engine: EngineStatus;
   channel: string; app_version: string; mangcopy_detected: boolean;
 }
-interface Progress { scanned_files: number; scanned_dirs: number; findings: number; current_path: string }
+interface Progress { scanned_files: number; total_files?: number; scanned_dirs: number; findings: number; current_path: string }
 interface Drive { path: string; label: string }
 
 const fmt = (tpl: string, vars: Record<string, string | number>) =>
@@ -189,7 +189,10 @@ export default function App() {
       setFindingFilter(r.danger_count > 0 ? "danger" : "all");
       if (r.findings.length > 0) setModal("findings");
     } catch (e) {
-      setScanError(fmt(t.scanReal.error, { message: String(e) }));
+      const msg = String(e);
+      setScanError(msg.includes("engine_connection_failed")
+        ? fmt(t.scanReal.deepConnFailed, { message: msg.replace(/^.*engine_connection_failed:\s*/, "") })
+        : fmt(t.scanReal.error, { message: msg }));
     } finally {
       setScanning(false);
       void refreshState();
@@ -501,6 +504,8 @@ export default function App() {
   const vars = {
     root: last?.root ?? report?.root ?? "",
     files: progress?.scanned_files ?? last?.scanned_files ?? 0,
+    total: progress?.total_files ?? 0,
+    percent: progress?.total_files ? Math.floor((progress.scanned_files / progress.total_files) * 100) : 0,
     findings: progress?.findings ?? last?.findings_count ?? 0,
     danger: last?.danger_count ?? 0,
     caution: last?.caution_count ?? 0,
@@ -515,7 +520,11 @@ export default function App() {
     threat: fmt(t.state[state].threat, vars),
   };
   const badgeCount = appState?.quarantine_count ?? vault.length;
-  const filledSegments = progress ? Math.min(24, Math.floor(progress.scanned_files / 25) % 25) : 0;
+  const filledSegments = progress
+    ? progress.total_files
+      ? Math.min(24, Math.floor((progress.scanned_files / progress.total_files) * 24))
+      : Math.min(24, Math.floor(progress.scanned_files / 25) % 25)
+    : 0;
 
   const engineSub = () => {
     const e = appState?.engine;
@@ -883,7 +892,7 @@ export default function App() {
           </div>
           {scanning && (<>
             <div className="progress">{Array.from({ length: 24 }, (_, i) => <i key={i} className={i >= filledSegments ? "off" : ""} />)}</div>
-            <p className="sub">{fmt(t.scanReal.progressLine, vars)}
+            <p className="sub">{fmt(progress?.total_files ? t.scanReal.deepProgressLine : t.scanReal.progressLine, vars)}
               {progress?.current_path && <> · {fmt(t.scanReal.currentPath, { path: progress.current_path })}</>}</p>
             <div className="actions">
               <button className="btn" onClick={() => void invoke("cancel_scan")}>
@@ -971,16 +980,18 @@ export default function App() {
             {(deepStage || warmStage) && <div className="chk"><span className="tx"><small>
               {fmt(
                 deepStage === "database" || warmStage === "database" ? t.scanReal.deepDatabase
+                : deepStage === "restarting" ? t.scanReal.deepRestarting
                 : deepStage === "scanning" ? t.scanReal.deepScanning
                 : deepStage === "ready" || warmStage === "ready" ? t.scanReal.deepReady
-                : deepStage === "loading" || warmStage === "loading" ? t.scanReal.deepLoading
+                : deepStage?.startsWith("loading") || warmStage?.startsWith("loading") ? t.scanReal.deepLoading
                 : t.scanReal.deepStarting,
                 { elapsed: `${Math.floor(deepElapsed / 60)}:${String(deepElapsed % 60).padStart(2, "0")}` })}
+              {(() => { const d = (deepStage?.startsWith("loading:") ? deepStage.slice(8) : warmStage?.startsWith("loading:") ? warmStage.slice(8) : ""); return d ? <><br /><span style={{ opacity: 0.75 }}>{d}</span></> : null; })()}
             </small></span></div>}
           </fieldset>
           {scanning && (<>
             <div className="progress">{Array.from({ length: 24 }, (_, i) => <i key={i} className={i >= filledSegments ? "off" : ""} />)}</div>
-            <p className="sub">{fmt(t.scanReal.progressLine, vars)}
+            <p className="sub">{fmt(progress?.total_files ? t.scanReal.deepProgressLine : t.scanReal.progressLine, vars)}
               {progress?.current_path && <> · {fmt(t.scanReal.currentPath, { path: progress.current_path })}</>}</p>
             <div className="actions">
               <button className="btn" onClick={() => void invoke("cancel_scan")}>

@@ -1017,11 +1017,32 @@ async fn deep_scan(
     let app2 = app.clone();
     let state2 = state.clone();
     let target = PathBuf::from(&path);
+    state.cancel.store(false, Ordering::Relaxed);
     let hits = tauri::async_runtime::spawn_blocking(move || {
         let mut progress = |stage: &str| {
             let _ = app2.emit("deep-scan-stage", stage);
         };
-        engine::deep_scan(&dir, &state2.daemon, &target, &mut progress)
+        let app3 = app2.clone();
+        let mut scan_progress = move |dp: engine::DeepProgress| {
+            let _ = app3.emit(
+                "scan-progress",
+                Progress {
+                    scanned_files: dp.done,
+                    total_files: dp.total,
+                    scanned_dirs: 0,
+                    findings: dp.findings,
+                    current_path: dp.current_path,
+                },
+            );
+        };
+        engine::deep_scan(
+            &dir,
+            &state2.daemon,
+            &target,
+            &mut progress,
+            &mut scan_progress,
+            &state2.cancel,
+        )
     })
     .await
     .map_err(|e| e.to_string())?;
@@ -1076,7 +1097,7 @@ async fn deep_scan(
         .collect();
     let report = ScanReport {
         root: path.clone(),
-        cancelled: false,
+        cancelled: outcome.cancelled,
         scanned_files: outcome.scanned,
         scanned_dirs: 0,
         skipped: outcome.vanished.len() as u64,
@@ -1164,7 +1185,7 @@ fn check_download(app: &AppHandle, state: &Arc<AppState>, path: &Path, mode: Dow
     };
     if engine_on && !light && state.engine_status().state == "ready" {
         if let Some(dir) = state.data_path() {
-            if let Ok(outcome) = engine::deep_scan(&dir, &state.daemon, path, &mut |_| {}) {
+            if let Ok(outcome) = engine::deep_scan(&dir, &state.daemon, path, &mut |_| {}, &mut |_| {}, &AtomicBool::new(false)) {
                 for hit in outcome.hits {
                     findings.push(Finding {
                         id: format!(
@@ -1491,7 +1512,7 @@ fn spawn_daemon_reaper(app: AppHandle) {
         std::thread::sleep(Duration::from_secs(30));
         let state = app.state::<Arc<AppState>>();
         let warm_secs = (state.persisted.lock().unwrap().settings.keep_warm_minutes.max(1) as u64) * 60;
-        if state.daemon.running() && state.daemon.idle_secs() >= warm_secs {
+        if state.daemon.running() && !state.daemon.busy() && state.daemon.idle_secs() >= warm_secs {
             state.daemon.stop();
         }
     });

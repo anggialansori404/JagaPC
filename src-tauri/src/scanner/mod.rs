@@ -149,6 +149,8 @@ impl PublisherCheck for NoPublisherCheck {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct Progress {
     pub scanned_files: u64,
+    #[serde(default)]
+    pub total_files: u64,
     pub scanned_dirs: u64,
     pub findings: u64,
     pub current_path: String,
@@ -1022,6 +1024,7 @@ pub fn scan_paths_with_cache(
         }
         let mut offset_progress = |p: Progress| {
             progress(Progress {
+                total_files: 0,
                 scanned_files: base_files + p.scanned_files,
                 scanned_dirs: base_dirs + p.scanned_dirs,
                 findings: base_findings + p.findings,
@@ -1158,6 +1161,7 @@ pub fn scan_path_cancellable_with_cache(
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         progress(Progress {
+            total_files: 0,
             scanned_files: report.scanned_files,
             scanned_dirs: report.scanned_dirs,
             findings: report.findings.len() as u64,
