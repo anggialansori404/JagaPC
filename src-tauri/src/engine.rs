@@ -35,6 +35,8 @@ pub struct EngineStatus {
     pub source: Option<String>,
     pub db_updated_unix: Option<u64>,
     pub downloading_percent: Option<u64>,
+    pub downloading_speed_kbps: Option<u64>,
+    pub downloading_eta_secs: Option<u64>,
     pub message: Option<String>,
 }
 
@@ -46,6 +48,8 @@ impl EngineStatus {
             source: None,
             db_updated_unix: None,
             downloading_percent: None,
+            downloading_speed_kbps: None,
+            downloading_eta_secs: None,
             message: None,
         }
     }
@@ -139,6 +143,8 @@ pub fn status(data_dir: &Path) -> EngineStatus {
             source: Some("managed".into()),
             db_updated_unix: db_mtime(data_dir),
             downloading_percent: None,
+            downloading_speed_kbps: None,
+            downloading_eta_secs: None,
             message: None,
         };
     }
@@ -149,6 +155,8 @@ pub fn status(data_dir: &Path) -> EngineStatus {
             source: Some("system".into()),
             db_updated_unix: db_mtime(data_dir),
             downloading_percent: None,
+            downloading_speed_kbps: None,
+            downloading_eta_secs: None,
             message: None,
         };
     }
@@ -216,7 +224,7 @@ pub fn write_configs(data_dir: &Path) -> io::Result<()> {
 /// (stage, percent) where stage is "download" | "unpack" | "database".
 pub fn install(
     data_dir: &Path,
-    progress: &mut dyn FnMut(&str, Option<u64>),
+    progress: &mut dyn FnMut(&str, Option<crate::download::DownloadProgress>),
 ) -> io::Result<EngineStatus> {
     if !cfg!(windows) {
         return Err(io::Error::new(
@@ -234,27 +242,11 @@ pub fn install(
     // presence, and say so honestly in the README.
     {
         let zip_url = format!("https://www.clamav.net/downloads/production/clamav-{CLAMAV_VERSION}.win.x64.zip");
-        let resp = ureq::get(&zip_url)
-            .set("User-Agent", "JagaPC/0.5 (+https://github.com/anggialansori404/JagaPC)")
-            .call()
-            .map_err(|e| io::Error::other(e.to_string()))?;
-        let total: Option<u64> = resp.header("Content-Length").and_then(|v| v.parse().ok());
-        let mut reader = resp.into_reader();
-        let mut file = fs::File::create(&zip_path)?;
-        let mut buf = [0u8; 128 * 1024];
-        let mut done: u64 = 0;
-        loop {
-            let n = reader.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            file.write_all(&buf[..n])?;
-            done += n as u64;
-            progress(
-                "download",
-                total.and_then(|t| (done * 100).checked_div(t)),
-            );
-        }
+        // Parallel ranged download with resume (single-stream
+        // fallback); verification below is unchanged.
+        crate::download::download(&zip_url, &zip_path, &mut |p| {
+            progress("download", Some(p));
+        })?;
     }
 
     progress("unpack", None);

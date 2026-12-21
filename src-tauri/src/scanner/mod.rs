@@ -15,7 +15,41 @@ pub const EICAR_SHA256: &str = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2
 pub const EICAR_STRING: &str =
     r"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
 
+/// Hash-pack matching cap: files larger than this are not hashed
+/// (known-bad payloads are small; hashing multi-GB media would stall
+/// the scan). Rules still apply regardless of size.
 const HASH_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Legitimate Windows bookkeeping entries that are hidden+system by
+/// design. Never counted toward the shortcut-worm pattern and never
+/// offered for unhide (Phase 6 false-positive pass: a normal desktop /
+/// flashdisk carries these next to legitimate shortcuts).
+const SYSTEM_NAMES: &[&str] = &[
+    "desktop.ini",
+    "thumbs.db",
+    "$recycle.bin",
+    "system volume information",
+    "recycler",
+    "config.msi",
+];
+
+fn is_system_name(name: &str) -> bool {
+    SYSTEM_NAMES.contains(&name.to_ascii_lowercase().as_str())
+}
+
+/// Scan threads run below normal priority on Windows so Explorer and
+/// the foreground app stay responsive during a full-drive scan.
+#[cfg(windows)]
+fn lower_thread_priority() {
+    use windows_sys::Win32::System::Threading::{
+        GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL,
+    };
+    unsafe {
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    }
+}
+#[cfg(not(windows))]
+fn lower_thread_priority() {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -157,6 +191,7 @@ impl HashLookup for CombinedHashes<'_> {
 }
 
 pub fn hash_file(path: &Path) -> io::Result<FileHashes> {
+    // Streaming, 64 KiB chunks; caller caps size at HASH_MAX_BYTES.
     use md5::Digest as _;
         let mut file = fs::File::open(path)?;
     let mut md5 = md5::Md5::new();
@@ -393,7 +428,7 @@ fn evaluate_dir(
     // Sibling index for shortcut-worm mirroring.
     let hidden_names: HashSet<String> = entries
         .iter()
-        .filter(|e| e.attrs.hidden)
+        .filter(|e| e.attrs.hidden && !is_system_name(&e.name))
         .flat_map(|e| {
             [
                 e.name.to_ascii_lowercase(),
@@ -403,8 +438,19 @@ fn evaluate_dir(
         })
         .collect();
     let lnk_count = entries.iter().filter(|e| ext_of(&e.name) == "lnk").count();
-    let hidden_count = entries.iter().filter(|e| e.attrs.hidden).count();
-    let worm_pattern = lnk_count >= 3 && hidden_count >= 1;
+    let hidden_count = entries
+        .iter()
+        .filter(|e| e.attrs.hidden && !is_system_name(&e.name))
+        .count();
+    // Phase 6 FP tuning: "many shortcuts + something hidden" alone is
+    // also a normal desktop (legit .lnk files + a hidden folder), so
+    // the pattern only counts when shortcuts actually mirror hidden
+    // originals — the worm's signature move.
+    let mirrored_lnk = entries
+        .iter()
+        .filter(|e| ext_of(&e.name) == "lnk" && hidden_names.contains(&stem_of(&e.name)))
+        .count();
+    let worm_pattern = lnk_count >= 3 && hidden_count >= 1 && mirrored_lnk >= 2;
 
     for e in entries {
         let ext = ext_of(&e.name);
@@ -483,14 +529,23 @@ fn evaluate_dir(
                 } else {
                     "reason.autorunPresent"
                 },
-                Action::QuarantineLater,
+                // Icon/label-only autorun.inf is legitimate on many
+                // flashdisks: caution + review, never auto-quarantine.
+                if launches {
+                    Action::QuarantineLater
+                } else {
+                    Action::Review
+                },
                 sha.clone(),
             ));
             flagged = true;
         }
 
         // Hidden original (mirrored or hidden+system abuse): recoverable.
-        if e.attrs.hidden && (e.attrs.system || worm_pattern || lnk_count > 0) {
+        if e.attrs.hidden
+            && !is_system_name(&e.name)
+            && (e.attrs.system || worm_pattern || lnk_count > 0)
+        {
             let mirrored = entries.iter().any(|o| {
                 ext_of(&o.name) == "lnk"
                     && (stem_of(&o.name) == lower
@@ -530,19 +585,45 @@ fn evaluate_dir(
                 }
             }
 
-            // Script droppers in user-writable locations.
-            if SCRIPT_EXTS.contains(&ext.as_str())
-                && is_risky_location(&location_path(&e.path, scan_root))
-            {
-                out.push(make_finding(
-                    e,
-                    Verdict::Berbahaya,
-                    "script_dropper",
-                    "reason.scriptDropper",
-                    Action::QuarantineLater,
-                    sha.clone(),
-                ));
-                flagged = true;
+            // Script droppers in user-writable locations. Directly in
+            // Downloads/Temp/Startup = danger; nested inside a project
+            // folder that merely lives under Downloads = caution only
+            // (Phase 6 FP tuning: dev projects carry .bat/.js files).
+            if SCRIPT_EXTS.contains(&ext.as_str()) {
+                let loc = location_path(&e.path, scan_root);
+                if is_risky_location(&loc) {
+                    // Direct child of a risky folder (Downloads/x.bat,
+                    // Startup/x.vbs), not nested in a project below it.
+                    let parent_risky = loc
+                        .parent()
+                        .and_then(|d| d.file_name())
+                        .map(|n| {
+                            let n = n.to_string_lossy().to_ascii_lowercase();
+                            [
+                                "downloads", "download", "temp", "tmp", "appdata",
+                                "$recycle.bin", "recycler", "startup", "public",
+                            ]
+                            .contains(&n.as_str())
+                        })
+                        .unwrap_or(false);
+                    out.push(make_finding(
+                        e,
+                        if parent_risky {
+                            Verdict::Berbahaya
+                        } else {
+                            Verdict::HatiHati
+                        },
+                        "script_dropper",
+                        "reason.scriptDropper",
+                        if parent_risky {
+                            Action::QuarantineLater
+                        } else {
+                            Action::Review
+                        },
+                        sha.clone(),
+                    ));
+                    flagged = true;
+                }
             }
 
             // Executable in recycle bin / temp.
@@ -583,9 +664,16 @@ fn evaluate_dir(
             }
 
             // Unknown executable/archive: honest "belum dikenal".
-            if !flagged
-                && (EXEC_EXTS.contains(&ext.as_str()) || ARCHIVE_EXTS.contains(&ext.as_str()))
-            {
+            // Phase 6 FP tuning: .dll/.cpl are not directly runnable
+            // (hash pack still checks them) and archives outside risky
+            // locations are usually backups — flagging every .zip/.dll
+            // drowned real findings in caution noise.
+            let unknown_runnable = EXEC_EXTS.contains(&ext.as_str())
+                && ext != "dll"
+                && ext != "cpl";
+            let unknown_archive = ARCHIVE_EXTS.contains(&ext.as_str())
+                && is_risky_location(&location_path(&e.path, scan_root));
+            if !flagged && (unknown_runnable || unknown_archive) {
                 out.push(make_finding(
                     e,
                     Verdict::HatiHati,
@@ -721,6 +809,7 @@ pub fn scan_path_cancellable(
     cancel: &std::sync::atomic::AtomicBool,
 ) -> io::Result<ScanReport> {
     use std::sync::atomic::Ordering;
+    lower_thread_priority();
     let meta = fs::symlink_metadata(root)?;
     let mut report = ScanReport {
         root: root.to_string_lossy().into_owned(),
@@ -745,6 +834,7 @@ pub fn scan_path_cancellable(
     }
 
     let mut stack: Vec<(PathBuf, bool)> = vec![(root.to_path_buf(), true)];
+    let mut yielded_at: u64 = 0;
     while let Some((dir, is_root)) = stack.pop() {
         let read = match fs::read_dir(&dir) {
             Ok(r) => r,
@@ -790,6 +880,13 @@ pub fn scan_path_cancellable(
             });
         }
         evaluate_dir(&entries, root, is_root, hashes, &mut report.findings);
+        // Yield briefly every ~256 files so a big drive scan never
+        // starves Explorer on low-end PCs (below-normal thread
+        // priority above does most of the work on Windows).
+        if report.scanned_files / 256 > yielded_at {
+            yielded_at = report.scanned_files / 256;
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
         progress(Progress {
             scanned_files: report.scanned_files,
             scanned_dirs: report.scanned_dirs,
@@ -1076,7 +1173,7 @@ mod tests {
     fn unknown_executable_is_caution_not_safe() {
         let dir = temp_dir("unknown");
         write(&dir, "setup_tool.exe", "MZ");
-        write(&dir, "arsip.zip", "PK");
+        write(&dir, "Downloads/arsip.zip", "PK"); // archive in risky location
         let report = scan(&dir);
         assert_eq!(report.caution_count, 2);
         assert!(report
@@ -1158,6 +1255,132 @@ mod tests {
         .unwrap();
         assert_eq!(report.scanned_files, 2);
         assert!(progress_calls >= 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // ---- Phase 6 false-positive corpus ----
+    // Clean trees that must produce ZERO danger and ZERO quarantine
+    // actions. Unknown installers may still be Hati-hati (honest
+    // "belum dikenal") — that is by design, never auto-quarantined.
+
+    fn assert_no_danger_no_quarantine(report: &ScanReport) {
+        assert_eq!(report.danger_count, 0, "{:?}", rules(report));
+        assert!(
+            report
+                .findings
+                .iter()
+                .all(|f| f.action != Action::QuarantineLater),
+            "{:?}",
+            rules(report)
+        );
+    }
+
+    #[test]
+    fn fp_corpus_office_and_media() {
+        let dir = temp_dir("fp-office");
+        for name in [
+            "Dokumen/laporan-keuangan.docx",
+            "Dokumen/anggaran-2026.xlsx",
+            "Dokumen/presentasi.pptx",
+            "Dokumen/surat-undangan.pdf",
+            "Dokumen/catatan.txt",
+            "Foto/IMG_20261221.jpg",
+            "Foto/keluarga.png",
+            "Musik/lagu-favorit.mp3",
+            "Video/rekaman.mp4",
+            "Backup/arsip-2025.zip",
+            "Backup/foto-lama.rar",
+        ] {
+            write(&dir, name, "clean content");
+        }
+        let report = scan(&dir);
+        assert_no_danger_no_quarantine(&report);
+        assert_eq!(report.findings.len(), 0, "{:?}", rules(&report));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fp_corpus_desktop_shortcuts_and_system_files() {
+        // Normal desktop: legit shortcuts + hidden system bookkeeping
+        // + a hidden folder that no shortcut mirrors.
+        let dir = temp_dir("fp-desktop");
+        write(&dir, "Google Chrome.lnk", "shortcut");
+        write(&dir, "Microsoft Excel.lnk", "shortcut");
+        write(&dir, "Folder Kerja.lnk", "shortcut");
+        write(&dir, "desktop.ini", "[.ShellClassInfo]");
+        write(&dir, "Thumbs.db", "cache");
+        write(&dir, ".cache/idx.bin", "cache");
+        let report = scan(&dir);
+        assert_no_danger_no_quarantine(&report);
+        assert!(!rules(&report).contains(&"shortcut_worm"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fp_corpus_project_and_installers() {
+        let dir = temp_dir("fp-project");
+        write(&dir, "project/build.bat", "echo build");
+        write(&dir, "project/scripts/deploy.ps1", "echo deploy");
+        write(&dir, "project/src/app.js", "console.log(1)");
+        write(&dir, "project/.git/config", "[core]");
+        write(&dir, "project/node_modules/pkg/index.js", "module.exports=1");
+        // Legit installer names in Downloads: caution at most.
+        write(&dir, "Downloads/ChromeSetup.exe", "MZ");
+        write(&dir, "Downloads/vc_redist.x64.exe", "MZ");
+        write(&dir, "Downloads/JagaPC_debug_x64-setup.exe", "MZ");
+        write(&dir, "Downloads/driver-printer.msi", "MSI");
+        // Nested project under Downloads: scripts caution, not danger.
+        write(&dir, "Downloads/myproject/run.bat", "echo run");
+        let report = scan(&dir);
+        assert_no_danger_no_quarantine(&report);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fp_corpus_clean_usb_tree() {
+        // Autorun-free (icon-only) flashdisk as a family actually has.
+        let dir = temp_dir("fp-usb");
+        write(&dir, "autorun.inf", "[autorun]\nicon=ikon.ico\nlabel=Flashdisk Saya\n");
+        write(&dir, "DCIM/IMG_0001.jpg", "photo");
+        write(&dir, "Dokumen/skripsi-final.docx", "thesis");
+        write(&dir, "Dokumen/skripsi-final (revisi 2).pdf", "thesis");
+        write(&dir, "Musik/playlist.m3u", "#EXTM3U");
+        write(&dir, "System Volume Information/WPSettings.dat", "sys");
+        let report = scan(&dir);
+        assert_no_danger_no_quarantine(&report);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fp_corpus_program_files_dlls() {
+        let dir = temp_dir("fp-dll");
+        write(&dir, "App/helper.dll", "MZ");
+        write(&dir, "App/plugin.cpl", "MZ");
+        write(&dir, "App/readme.txt", "hi");
+        let report = scan(&dir);
+        assert_eq!(report.findings.len(), 0, "{:?}", rules(&report));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn near_miss_still_danger() {
+        // Adversarial lookalikes of the clean corpus stay danger.
+        let dir = temp_dir("near-miss");
+        write(&dir, "Downloads/invoice.pdf.exe", "MZ");
+        write(&dir, "Downloads/cek_resi.vbs", "msgbox 1");
+        write(&dir, "autorun.inf", "[autorun]\nopen=update_flash.exe\n");
+        write(&dir, ".Dokumen/laporan.xlsx", "data");
+        write(&dir, ".Foto/keluarga.jpg", "data");
+        write(&dir, "Dokumen.lnk", "shortcut");
+        write(&dir, "Foto.lnk", "shortcut");
+        write(&dir, "Lainnya.lnk", "shortcut");
+        let report = scan(&dir);
+        let r = rules(&report);
+        assert!(r.contains(&"double_extension"), "{r:?}");
+        assert!(r.contains(&"script_dropper"), "{r:?}");
+        assert!(r.contains(&"autorun_inf"), "{r:?}");
+        assert_eq!(r.iter().filter(|x| **x == "shortcut_worm").count(), 3, "{r:?}");
+        assert!(report.danger_count >= 5, "{r:?}");
         let _ = fs::remove_dir_all(&dir);
     }
 }

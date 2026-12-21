@@ -1,6 +1,7 @@
 // Scanner API surface is ahead of the UI wiring (Phase 3+ consume the
 // rest); dead-code lints would flag the not-yet-used parts.
 mod autostart;
+mod download;
 mod engine;
 #[allow(dead_code)]
 mod quarantine;
@@ -670,19 +671,23 @@ async fn engine_install(
         source: Some("managed".into()),
         db_updated_unix: None,
         downloading_percent: Some(0),
+        downloading_speed_kbps: None,
+        downloading_eta_secs: None,
         message: None,
     });
     emit_state(&app);
     let app2 = app.clone();
     let state2 = state.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        let mut progress = |stage: &str, percent: Option<u64>| {
+        let mut progress = |stage: &str, p: Option<download::DownloadProgress>| {
             *state2.engine_status.lock().unwrap() = Some(engine::EngineStatus {
                 state: "downloading".into(),
                 version: None,
                 source: Some("managed".into()),
                 db_updated_unix: None,
-                downloading_percent: percent,
+                downloading_percent: p.and_then(|p| p.percent()),
+                downloading_speed_kbps: p.map(|p| p.speed_bps / 1024),
+                downloading_eta_secs: p.and_then(|p| p.eta_secs),
                 message: Some(stage.to_string()),
             });
             emit_state(&app2);

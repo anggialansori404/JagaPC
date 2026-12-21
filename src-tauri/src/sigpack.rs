@@ -15,7 +15,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::{Path, PathBuf};
 
 /// ed25519 public key for pack signing. Private seed lives only in the
@@ -244,24 +244,16 @@ pub fn pack_info(data_dir: &Path, now_unix: u64) -> PackInfo {
 }
 
 fn http_get(url: &str, progress: &mut dyn FnMut(u64, Option<u64>)) -> io::Result<Vec<u8>> {
-    let resp = ureq::get(url)
-        .set("User-Agent", "JagaPC/0.5 (+https://github.com/anggialansori404/JagaPC)")
-        .call()
-        .map_err(|e| io::Error::other(e.to_string()))?;
-    let total: Option<u64> = resp
-        .header("Content-Length")
-        .and_then(|v| v.parse().ok());
-    let mut reader = resp.into_reader();
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 64 * 1024];
-    loop {
-        let n = reader.read(&mut chunk)?;
-        if n == 0 {
-            break;
-        }
-        buf.extend_from_slice(&chunk[..n]);
-        progress(buf.len() as u64, total);
-    }
+    // Parallel ranged download (hashes.bin is ~8.6 MB) with resume;
+    // signature/hash verification afterwards is unchanged.
+    let tmp = std::env::temp_dir().join(format!(
+        "jagapc-sigpack-{}-{}.bin",
+        std::process::id(),
+        url.rsplit('/').next().unwrap_or("pack")
+    ));
+    crate::download::download(url, &tmp, &mut |p| progress(p.done, p.total))?;
+    let buf = fs::read(&tmp)?;
+    let _ = fs::remove_file(&tmp);
     Ok(buf)
 }
 

@@ -157,3 +157,11 @@ Do not redraw. Only named deltas, freeze everything else.
   default follows Windows system language, manual picker in
   Pengaturan → Bahasa (Ikuti sistem / Bahasa Indonesia / English),
   instant apply. All strings externalized incl. tray/notifications/verdicts.
+
+## Real-app deltas (21 Dec 2026, Sir's Windows test)
+- Mockup title bar = native Windows chrome in the real app. No fake
+  in-app title bar row (double title/min-max-close bug, 13:35).
+- Kantor tab removed until the office console is actually built;
+  nav is Beranda/Scan/Karantina/Pengaturan. No placeholder data.
+- Shell is 100vh flex: header + tabs fixed, content scrolls, status
+  bar pinned to the bottom, always visible.

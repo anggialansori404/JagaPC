@@ -4,11 +4,11 @@ import { listen } from "@tauri-apps/api/event";
 import { LanguagePref, loadPref, messages, resolveLocale, savePref } from "./i18n";
 import { BtnIcon, LampIcon } from "./icons";
 
-type Tab = "home" | "scan" | "quarantine" | "office" | "settings";
+type Tab = "home" | "scan" | "quarantine" | "settings";
 type StateKey = "ok" | "bad" | "warn" | "scan";
 type UsbMode = "ask" | "auto" | "off";
 type DownloadMode = "ask" | "auto_quarantine" | "off";
-const TABS: Tab[] = ["home", "scan", "quarantine", "office", "settings"];
+const TABS: Tab[] = ["home", "scan", "quarantine", "settings"];
 const DOT: Record<StateKey, string> = { ok: "#16A34A", bad: "#DC2626", warn: "#F59E0B", scan: "#0284C7" };
 
 type Verdict = "aman" | "hati_hati" | "berbahaya";
@@ -25,6 +25,7 @@ interface PackInfo {
 interface EngineStatus {
   state: string; version: string | null; source: string | null;
   db_updated_unix: number | null; downloading_percent: number | null;
+  downloading_speed_kbps: number | null; downloading_eta_secs: number | null;
   message: string | null;
 }
 interface ScanReport {
@@ -61,6 +62,12 @@ interface Drive { path: string; label: string }
 
 const fmt = (tpl: string, vars: Record<string, string | number>) =>
   tpl.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
+
+
+const fmtSpeed = (kbps: number | null) =>
+  kbps === null ? "…" : kbps >= 1024 ? `${(kbps / 1024).toFixed(1)} MB/s` : `${kbps} KB/s`;
+const fmtEta = (secs: number | null) =>
+  secs === null ? "…" : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
 
 export default function App() {
   const [pref, setPref] = useState<LanguagePref>(() => loadPref());
@@ -367,7 +374,7 @@ export default function App() {
   const engineStatusText = appState?.engine.state === "ready"
     ? fmt(t.statusbar.engineReady, { version: appState.engine.version ?? "" })
     : appState?.engine.state === "downloading"
-      ? fmt(t.statusbar.engineDownloading, { percent: appState.engine.downloading_percent ?? 0 })
+      ? fmt(t.statusbar.engineDownloading, { percent: appState.engine.downloading_percent ?? 0, speed: fmtSpeed(appState.engine.downloading_speed_kbps), eta: fmtEta(appState.engine.downloading_eta_secs) })
       : t.statusbar.engine;
 
   const findingsTable = report && report.findings.length > 0 && (
@@ -413,10 +420,6 @@ export default function App() {
 
   return (
     <div className="win">
-      <div className="title">
-        <div className="tile">J<i /></div><span>{t.app.title}</span>
-        <div className="winbtn"><span>–</span><span>▢</span><span>✕</span></div>
-      </div>
       <div className="menu">
         <button>{t.menu.file}</button><button onClick={() => setTab("scan")}>{t.menu.scan}</button>
         <button>{t.menu.tools}</button><button>{t.menu.help}</button>
@@ -566,7 +569,7 @@ export default function App() {
                 <span className="tx"><b>{t.protection.engine}</b><small>{engineSub()}</small></span>
                 <span className={`st ${appState?.engine.state === "ready" ? "green" : "amber"}`}>
                   {appState?.engine.state === "ready" ? t.protection.ready
-                    : appState?.engine.state === "downloading" ? fmt(t.protection.engineDownloading, { percent: appState.engine.downloading_percent ?? 0 })
+                    : appState?.engine.state === "downloading" ? fmt(t.protection.engineDownloading, { percent: appState.engine.downloading_percent ?? 0, speed: fmtSpeed(appState.engine.downloading_speed_kbps), eta: fmtEta(appState.engine.downloading_eta_secs) })
                     : t.protection.missing}
                 </span></div>
             </fieldset>
@@ -703,22 +706,6 @@ export default function App() {
           </fieldset>
         </>)}
 
-        {tab === "office" && (<>
-          <h1>{t.office.title}</h1><p className="sub">{t.office.sub}</p>
-          <div className="tblwrap"><table>
-            <thead><tr><th>{t.office.colPc}</th><th>{t.office.colDetail}</th><th>{t.office.colStatus}</th></tr></thead>
-            <tbody>
-              <tr><td><b>{t.office.cashier}</b></td><td>{t.office.cashierDetail}</td><td className="green"><b>{t.office.safe}</b></td></tr>
-              <tr><td><b>{t.office.admin}</b></td><td>{t.office.adminDetail}</td><td><b className="navy">{t.office.cleaned}</b></td></tr>
-              <tr><td><b>{t.office.cs}</b></td><td>{t.office.csDetail}</td><td className="green"><b>{t.office.safe}</b></td></tr>
-              <tr><td><b>{t.office.warehouse}</b></td><td>{t.office.warehouseDetail}</td><td className="amber"><b>{t.office.offline}</b></td></tr>
-            </tbody></table></div>
-          <div className="actions">
-            <button className="btn primary">{t.actions.scanAll}</button>
-            <button className="btn">{t.actions.addPc}</button>
-          </div>
-          <p className="note">{t.office.price}</p>
-        </>)}
 
         {tab === "settings" && (<>
           <h1>{t.settings.title}</h1><p className="sub">{t.settings.sub}</p>
@@ -771,7 +758,7 @@ export default function App() {
                   <button className="btn primary" disabled={appState?.engine.state === "downloading"}
                     onClick={() => void engineInstall()}>
                     <BtnIcon name="db" />{appState?.engine.state === "downloading"
-                      ? fmt(t.protection.engineDownloading, { percent: appState.engine.downloading_percent ?? 0 })
+                      ? fmt(t.protection.engineDownloading, { percent: appState.engine.downloading_percent ?? 0, speed: fmtSpeed(appState.engine.downloading_speed_kbps), eta: fmtEta(appState.engine.downloading_eta_secs) })
                       : t.actions.downloadEngine}
                   </button>
                 )}

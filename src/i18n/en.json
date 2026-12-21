@@ -14,7 +14,6 @@
     "home": "Home",
     "scan": "Scan",
     "quarantine": "Quarantine",
-    "office": "Office",
     "settings": "Settings"
   },
   "state": {
@@ -71,7 +70,7 @@
     "engineMissing": "Not installed — full scan not available yet",
     "off": "OFF",
     "later": "COMING LATER",
-    "engineDownloading": "Downloading engine… {percent}%",
+    "engineDownloading": "Downloading engine… {percent}% · {speed} · {eta} left",
     "engineStageDownload": "Downloading the official ClamAV package (~50 MB)",
     "engineStageUnpack": "Unpacking the engine package…",
     "engineStageDatabase": "Downloading the engine virus database (~110 MB), may take a few minutes",
@@ -92,8 +91,6 @@
     "restore": "Restore",
     "delete": "Delete",
     "exportLog": "Export Log",
-    "scanAll": "Scan All PCs",
-    "addPc": "Add PC",
     "downloadEngine": "Download & Enable",
     "deepScan": "Deep Scan",
     "removeEngine": "Remove Engine",
@@ -141,25 +138,6 @@
     "auditLegend": "Recent Log",
     "auditEmpty": "No log entries yet.",
     "exportDone": "Log exported to {path}."
-  },
-  "office": {
-    "title": "Office — 12 PCs",
-    "sub": "One screen for every PC. Alerts go to the admin's Telegram.",
-    "colPc": "PC",
-    "colDetail": "Details",
-    "colStatus": "Status",
-    "cashier": "Cashier PC 1",
-    "cashierDetail": "Yesterday's scan was clean",
-    "admin": "Admin PC",
-    "adminDetail": "USB virus cleaned 09.47",
-    "cs": "CS PC 2",
-    "csDetail": "Today's scan was clean",
-    "warehouse": "Warehouse PC",
-    "warehouseDetail": "Offline since yesterday",
-    "safe": "SAFE",
-    "cleaned": "CLEANED",
-    "offline": "OFFLINE",
-    "price": "Office Pack Rp25,000 / PC / year · Pay with QRIS"
   },
   "settings": {
     "title": "Settings",
@@ -209,7 +187,7 @@
     "databasePack": "Database: {version} · {count} signatures",
     "databaseUnsigned": "Database: {version} · unsigned pack",
     "engineReady": "ClamAV engine: ready · {version}",
-    "engineDownloading": "ClamAV engine: downloading {percent}%"
+    "engineDownloading": "ClamAV engine: downloading {percent}% · {speed} · {eta} left"
   },
   "todo": {
     "legend": "To Do",

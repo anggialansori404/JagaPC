@@ -2,7 +2,7 @@
 
 Second-layer antivirus for Indonesian PCs: USB + download protection,
 Windows Defender stays the main antivirus. Smadav's job, modern
-architecture, with an office console Smadav doesn't have.
+architecture. (Office console is post-MVP; no placeholder tab ships.)
 
 **MVP is local-only:** no VPS, no cloud scan, no uploads, no telemetry.
 ClamAV signature hashes ship in a signed local hash/rule pack that the
@@ -124,7 +124,7 @@ npm run tauri build  # Windows NSIS installer (on Windows)
 3. Quarantine vault + history/audit export ✅
 4. Signature pack pipeline + optional ClamAV engine ✅
 5. Download watcher, silent updates, NSIS + signed OTA ✅
-6. Hardening: false-positive pass, low-end perf, beta
+6. Hardening: false-positive pass, low-end perf, beta 🔶 (v0.6.1 debug)
 
 ## License note
 
@@ -132,3 +132,21 @@ ClamAV is GPLv2; JagaPC uses hash values derived from its signature
 database in a data pack and keeps libclamav code out of the client
 binary. Database redistribution terms to be verified before public
 release.
+
+## Beta testing (debug channel)
+
+Install `JagaPC_debug_x64-setup.exe` from the rolling
+[`debug` prerelease](https://github.com/anggialansori404/JagaPC/releases/download/debug/latest.json)
+(per-user install, no admin). Debug builds self-update only from
+that channel; there is no versioned release yet. Please test: USB
+prompt on flashdisk insert, download prompt, quick scan, quarantine
+restore, engine download + deep scan (optional, ~160 MB), language
+picker. Report bugs with a screenshot + what you clicked — GitHub
+Issues on this repo, or straight to the developer.
+
+Known limitations, honestly: unknown executables are "Hati-hati:
+belum dikenal", never "Aman"; hash pack catches exact known files,
+repacked variants need the optional ClamAV engine; no real-time
+kernel interception (Defender stays main); signature pack is an
+unsigned dev pack until the signing secret is added; idle RAM on
+low-end PCs not yet measured.

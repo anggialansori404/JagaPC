@@ -14,7 +14,6 @@
     "home": "Beranda",
     "scan": "Scan",
     "quarantine": "Karantina",
-    "office": "Kantor",
     "settings": "Pengaturan"
   },
   "state": {
@@ -71,7 +70,7 @@
     "engineMissing": "Belum terpasang — scan lengkap belum tersedia",
     "off": "MATI",
     "later": "TAHAP BERIKUTNYA",
-    "engineDownloading": "Mengunduh mesin… {percent}%",
+    "engineDownloading": "Mengunduh mesin… {percent}% · {speed} · sisa {eta}",
     "engineStageDownload": "Mengunduh paket ClamAV resmi (~50 MB)",
     "engineStageUnpack": "Membuka paket mesin…",
     "engineStageDatabase": "Mengunduh database virus mesin (~110 MB), bisa beberapa menit",
@@ -92,8 +91,6 @@
     "restore": "Kembalikan",
     "delete": "Hapus",
     "exportLog": "Ekspor Catatan",
-    "scanAll": "Scan Semua PC",
-    "addPc": "Tambah PC",
     "downloadEngine": "Unduh & Aktifkan",
     "deepScan": "Scan Lengkap",
     "removeEngine": "Hapus Mesin",
@@ -141,25 +138,6 @@
     "auditLegend": "Catatan Terakhir",
     "auditEmpty": "Belum ada catatan.",
     "exportDone": "Catatan diekspor ke {path}."
-  },
-  "office": {
-    "title": "Kantor — 12 PC",
-    "sub": "Satu layar untuk semua PC. Peringatan masuk ke Telegram admin.",
-    "colPc": "PC",
-    "colDetail": "Keterangan",
-    "colStatus": "Status",
-    "cashier": "PC Kasir 1",
-    "cashierDetail": "Scan kemarin bersih",
-    "admin": "PC Admin",
-    "adminDetail": "Virus USB dibersihkan 09.47",
-    "cs": "PC CS 2",
-    "csDetail": "Scan hari ini bersih",
-    "warehouse": "PC Gudang",
-    "warehouseDetail": "Offline sejak kemarin",
-    "safe": "AMAN",
-    "cleaned": "DIBERSIHKAN",
-    "offline": "OFFLINE",
-    "price": "Paket Kantor Rp25.000 / PC / tahun · Bayar QRIS"
   },
   "settings": {
     "title": "Pengaturan",
@@ -209,7 +187,7 @@
     "databasePack": "Database: {version} · {count} tanda tangan",
     "databaseUnsigned": "Database: {version} · paket belum ditandatangani",
     "engineReady": "Mesin ClamAV: siap · {version}",
-    "engineDownloading": "Mesin ClamAV: mengunduh {percent}%"
+    "engineDownloading": "Mesin ClamAV: mengunduh {percent}% · {speed} · sisa {eta}"
   },
   "todo": {
     "legend": "Yang Perlu Dilakukan",

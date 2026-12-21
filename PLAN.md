@@ -101,7 +101,7 @@ free of libclamav code. Client stays proprietary.
 | 3 | Quarantine vault + history/audit export | 2–3 | ✅ done 21 Dec 2026: vault in app data (randomized .jagaq names, metadata JSON index atomic + corrupt fallback, copy+hash-verify+delete cross-volume, restore w/ occupied-target suffix, delete behind confirm), clean flow unhides + auto-quarantines danger (Bad clears), caution per-item Karantina button, Karantina tab wired to vault (badge = vault count), append-only audit JSONL + CSV export to Downloads + Catatan Terakhir list, 20 unit tests, v0.4.0 |
 | 4 | Signature pack pipeline: ClamAV hash extraction, signing, publish; client pack update + matching | 3–4 | ✅ done 21 Dec 2026: daily sigpack pipeline (~540k hashes, rolling `sigpack` release, ed25519 when secret set), client verified pack install + matching, optional managed ClamAV engine + deep scan, v0.5.0 |
 | 5 | Download watcher, silent updates, NSIS installer, signed OTA | 3–4 | ✅ done 21 Dec 2026: download watcher (3s poll, size-stable, partial-ext ignore, Tanya/Auto-karantina/Mati, optional engine check), sigpack silent check ≤6h, two-channel signed OTA (debug/release), NSIS polish + autostart default on, first-run welcome, v0.6.0 |
-| 6 | Hardening: false-positive pass, perf on low-end PC, beta with 5–10 users | 4–5 |
+| 6 | Hardening: false-positive pass, perf on low-end PC, beta with 5–10 users | 4–5 | 🔶 in progress 21 Dec 2026: FP corpus tests + rule tuning, scan yield/below-normal priority, sticky status bar, parallel ranged engine/sigpack download w/ resume+speed/ETA, Office tab + fake title bar removed, v0.6.1 debug; beta users + low-end PC measurement still owed |
 
 Total MVP: ~23–31 focused days (~4–5 weeks part-time). No server to operate.
 
@@ -272,3 +272,34 @@ User never installs ClamAV manually. In Pengaturan: "Mesin scan lengkap
 - Secrets Sir must add: `SIGPACK_SIGNING_KEY` (Phase 4, still pending)
   and `TAURI_SIGNING_PRIVATE_KEY` (Phase 5; password secret only if a
   password is ever set — current key has none).
+
+## Phase 6 — hardening + Sir's Windows-test fixes (v0.6.1 debug, 21 Dec 2026)
+- Double title bar removed: the mockup's fake title bar row is gone;
+  native Windows chrome is the title bar, then menu bar + navy header.
+- Kantor/Office tab removed from nav (4 tabs) — office console is out
+  of MVP and its placeholder data read as real. Returns when built.
+- Status bar pinned: 100vh flex shell, header/tabs fixed, content
+  scrolls, status bar always visible (Sir screenshot 13:37).
+- False-positive corpus as tests (office docs/media, desktop
+  shortcuts + desktop.ini/Thumbs.db, dev project scripts, legit
+  installer names, icon-only autorun USB tree, .dll/.cpl): zero
+  danger, zero quarantine actions. Rule tuning from the pass:
+  shortcut-worm pattern now requires shortcuts mirroring hidden
+  originals (≥2), system bookkeeping names excluded, icon-only
+  autorun.inf = caution/review not quarantine, scripts nested in a
+  project under Downloads = caution not danger, unknown .dll/.cpl
+  and archives outside risky locations no longer caution-flagged
+  (hash pack still checks them). Near-miss adversarials
+  (invoice.pdf.exe, dropper in Downloads, launching autorun, worm
+  layout) stay danger.
+- Perf: scan thread below-normal priority on Windows + 2 ms yield
+  every ~256 files; hash matching capped at 64 MB/file (rules apply
+  at any size); idle polls stay USB 2 s / Downloads 3 s; frontend
+  bundle ~200 KB JS, debug installer ~2.3 MB. Idle RAM target
+  <60 MB still to be measured on Sir's ThinkPad (webview resident).
+- Engine + sigpack downloads: parallel ranged (6 chunks when
+  Accept-Ranges, ≥8 MB), per-chunk resume, single-stream resumable
+  fallback, speed + ETA in progress copy. Verification unchanged.
+- Beta: debug channel only, no versioned release until Sir says so.
+  Still owed: 5–10 beta users, low-end PC perf measurement, signing
+  secrets (SIGPACK_SIGNING_KEY, TAURI_SIGNING_PRIVATE_KEY).
