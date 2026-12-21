@@ -137,7 +137,13 @@ Total MVP: ~23–31 focused days (~4–5 weeks part-time). No server to operate.
 - 10 beta users keep it installed after 2 weeks without disabling it
 - Zero false-positive quarantines in beta corpus
 
-## ClamAV level — open decision (numbers checked 21 Dec 2026)
+## ClamAV level — DECIDED 21 Dec 2026: hash pack + optional ClamAV engine
+Sir chose **hash pack + optional ClamAV engine** (21 Dec 2026). The hash
+pack is the always-on layer; the full engine is an optional managed
+download for deep scans (see Optimal engine mode + Engine provisioning
+below). Implemented in Phase 4 (v0.5.0).
+
+### Numbers behind the decision (checked 21 Dec 2026)
 
 Sir asked whether the MVP still uses the ClamAV engine/database.
 Precise state: **database hashes yes, engine no** in the plan above.
@@ -161,11 +167,17 @@ closed-source software, per ClamAV docs). Sources: docs.clamav.net
 clamav.net downloads listing.
 
 ## Open decisions for Sir
-0. ClamAV level: hash pack only / optional engine download / bundle full
-1. Repo: new public `JagaPC` repo, or private until beta?
-2. Signature pack hosting: GitHub Releases (recommended) vs own CDN
+0. ~~ClamAV level~~ DECIDED 21 Dec 2026: hash pack + optional ClamAV engine.
+1. ~~Repo~~ Public `JagaPC` repo (21 Dec 2026, Actions storage quota).
+2. ~~Signature pack hosting~~ GitHub Releases rolling `sigpack` tag (Phase 4).
 3. Name final: JagaPC vs Mang-family name
 4. Beta audience first: personal/warnet/sekolah, or BPR office PCs
+
+## Install mode — DECIDED 21 Dec 2026: per-user, no admin
+Sir confirmed: keep **per-user install** (NSIS `installMode: currentUser`,
+`%LOCALAPPDATA%`, no admin prompt). Do NOT switch to Program
+Files/perMachine. The managed ClamAV engine likewise unpacks into app
+data, never system-wide.
 
 ## Optimal engine mode (if optional ClamAV engine is chosen)
 Never resident by default. Tiered:
@@ -195,3 +207,32 @@ User never installs ClamAV manually. In Pengaturan: "Mesin scan lengkap
    update/uninstall buttons manage the whole lifecycle.
 
 - Repo: https://github.com/anggialansori404/JagaPC (public since 21 Dec 2026 — private Actions storage quota hit; public = free Actions). Phase 0 pushed f3f716b; CI run 1: frontend/i18n + Rust green, Windows build green, artifact upload blocked by quota while private.
+
+## Phase 4 — signature pack + optional engine (v0.5.0, 21 Dec 2026)
+- Pipeline: `scripts/build_sigpack.py` fetches main.cvd/daily.cvd from
+  database.clamav.net (CI only, daily schedule), extracts .hdb/.hsb
+  hashes, merges `signatures/own.json`, emits manifest.json +
+  hashes.bin (sorted binary) + ed25519 manifest.sig when the
+  `SIGPACK_SIGNING_KEY` repo secret is set; otherwise publishes a
+  clearly-labelled unsigned dev pack. Rolling GitHub Release tag
+  `sigpack` via `.github/workflows/sigpack.yml`.
+- Signing: ed25519 keypair generated 21 Dec 2026; public key embedded
+  in the client (`src-tauri/src/sigpack.rs`), private seed kept OUTSIDE
+  the repo (`~/workspace/.jagapc-sigpack.key` on Sir's VM) and must be
+  added by Sir as the `SIGPACK_SIGNING_KEY` repo secret. Never commit it.
+- Client: downloads the pack from GitHub Releases, verifies signature +
+  manifest + hashes SHA-256, atomic install to app data, md5/sha1/sha256
+  matched in one streaming pass. Update Database button live; auto-check
+  on start max daily; stale >7 days = Perlu Perhatian. Builtin EICAR
+  fallback on fresh install.
+- Engine: Pengaturan group box manages optional ClamAV 1.4.3 (detect
+  system install, else download official win.x64 zip to app data, write
+  configs, freshclam first update, one-click removal). No published
+  SHA-256 exists for the zip (only PGP .sig), so verification is TLS
+  origin + zip structure + clamd presence — documented honestly.
+  Deep scan starts clamd on demand (localhost, ConcurrentDatabaseReload
+  no), parses FOUND lines into findings, warm 5 min then stops; light
+  mode forces hash-only; ~1.2 GB RAM warning shown in UI.
+- GPL hygiene: clamd/freshclam run as separate processes; no libclamav
+  linking. Licensing: verify ClamAV database redistribution terms
+  before any commercial release.

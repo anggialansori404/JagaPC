@@ -72,6 +72,9 @@ pub struct LastScanSummary {
 pub struct PersistedState {
     pub settings: Settings,
     pub last_scan: Option<LastScanSummary>,
+    /// Last signature-pack update check (auto-check at most daily).
+    #[serde(default)]
+    pub last_pack_check_unix: u64,
 }
 
 impl PersistedState {
@@ -112,6 +115,7 @@ pub fn derive_state(
     scanning: bool,
     settings: &Settings,
     last_scan: Option<&LastScanSummary>,
+    pack_stale: bool,
 ) -> (ProtectionState, &'static str) {
     if scanning {
         return (ProtectionState::Scan, "scanning");
@@ -123,6 +127,9 @@ pub fn derive_state(
     }
     if !settings.usb_protection {
         return (ProtectionState::Warn, "usb_off");
+    }
+    if pack_stale {
+        return (ProtectionState::Warn, "database_stale");
     }
     match last_scan {
         None => (ProtectionState::Warn, "never_scanned"),
@@ -173,7 +180,7 @@ mod tests {
         let s = Settings::default();
         // Scanning wins over everything.
         assert_eq!(
-            derive_state(true, &s, Some(&summary(5, 0))).0,
+            derive_state(true, &s, Some(&summary(5, 0)), false).0,
             ProtectionState::Scan
         );
         // Danger beats usb-off warn.
@@ -182,32 +189,37 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            derive_state(false, &off, Some(&summary(1, 0))),
+            derive_state(false, &off, Some(&summary(1, 0)), false),
             (ProtectionState::Bad, "danger_found")
         );
         assert_eq!(
-            derive_state(false, &off, Some(&summary(0, 0))),
+            derive_state(false, &off, Some(&summary(0, 0)), false),
             (ProtectionState::Warn, "usb_off")
         );
         // Never scanned -> warn, not fake-ok.
         assert_eq!(
-            derive_state(false, &s, None),
+            derive_state(false, &s, None, false),
             (ProtectionState::Warn, "never_scanned")
         );
         // Caution-only -> warn; clean -> ok.
         assert_eq!(
-            derive_state(false, &s, Some(&summary(0, 2))).0,
+            derive_state(false, &s, Some(&summary(0, 2)), false).0,
             ProtectionState::Warn
         );
         assert_eq!(
-            derive_state(false, &s, Some(&summary(0, 0))),
+            derive_state(false, &s, Some(&summary(0, 0)), false),
             (ProtectionState::Ok, "clean")
+        );
+        // Stale signature pack warns even after a clean scan.
+        assert_eq!(
+            derive_state(false, &s, Some(&summary(0, 0)), true),
+            (ProtectionState::Warn, "database_stale")
         );
         // Cancelled clean scan is not "protected".
         let mut cancelled = summary(0, 0);
         cancelled.cancelled = true;
         assert_eq!(
-            derive_state(false, &s, Some(&cancelled)),
+            derive_state(false, &s, Some(&cancelled), false),
             (ProtectionState::Warn, "scan_cancelled")
         );
     }

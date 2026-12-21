@@ -1,0 +1,10 @@
+{
+  "comment": "JagaPC own signatures (Indonesian-threat hashes). Hash values only; names are for maintainers. Merged into the signature pack by scripts/build_sigpack.py.",
+  "signatures": [
+    {
+      "name": "EICAR-Test-File",
+      "sha256": "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f",
+      "md5": "44d88612fea8a8f36de82e1278abb02f"
+    }
+  ]
+}

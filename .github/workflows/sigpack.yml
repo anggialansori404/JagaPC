@@ -1,0 +1,92 @@
+name: Signature pack
+
+# Builds the JagaPC hash signature pack from the official ClamAV
+# database (database.clamav.net) and publishes it to the rolling
+# "sigpack" GitHub Release. Runs in CI only, once a day — never hammer
+# the ClamAV mirror from developer machines.
+#
+# Signing: if the SIGPACK_SIGNING_KEY repo secret is set (ed25519
+# private seed, hex), the pack is signed and the client verifies it
+# against the embedded public key. Without the secret an UNSIGNED dev
+# pack is published and clearly labelled as such in the release notes
+# and manifest ("signed": false); the client shows that honestly.
+
+on:
+  schedule:
+    - cron: "17 3 * * *" # daily 03:17 UTC
+  workflow_dispatch:
+  push:
+    paths:
+      - "scripts/build_sigpack.py"
+      - "signatures/**"
+      - ".github/workflows/sigpack.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sigpack
+  cancel-in-progress: false
+
+jobs:
+  build-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install signing dependency
+        run: pip install --quiet cryptography
+      - name: Build signature pack
+        env:
+          SIGPACK_SIGNING_KEY: ${{ secrets.SIGPACK_SIGNING_KEY }}
+        run: python3 scripts/build_sigpack.py --out dist-sigpack
+      - name: Summarize pack
+        run: |
+          python3 - <<'PY'
+          import json, os
+          m = json.load(open("dist-sigpack/manifest.json"))
+          size = os.path.getsize("dist-sigpack/hashes.bin")
+          signed = m.get("signed", False)
+          lines = [
+              "Rolling JagaPC signature pack (hash pack derived from the",
+              "official ClamAV database + JagaPC own signatures).",
+              "",
+              f"- Version: {m['version']}",
+              f"- Hashes: {m['counts']['total']} "
+              f"(md5 {m['counts']['md5']}, sha1 {m['counts']['sha1']}, "
+              f"sha256 {m['counts']['sha256']})",
+              f"- hashes.bin: {size} bytes",
+              f"- Signed: {'yes (ed25519)' if signed else 'NO — unsigned dev pack, SIGPACK_SIGNING_KEY secret not set'}",
+              "",
+              "Licensing: verify ClamAV database redistribution terms",
+              "before any commercial release.",
+          ]
+          open("dist-sigpack/RELEASE_NOTES.md", "w").write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+      - name: Publish rolling sigpack release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist-sigpack
+          if gh release view sigpack >/dev/null 2>&1; then
+            gh release upload sigpack manifest.json hashes.bin --clobber
+            if [ -f manifest.sig ]; then
+              gh release upload sigpack manifest.sig --clobber
+            else
+              # Unsigned pack: drop any stale signature asset so clients
+              # never fetch a signature that does not match this pack.
+              gh release delete-asset sigpack manifest.sig -y || true
+            fi
+            gh release edit sigpack --notes-file RELEASE_NOTES.md
+          else
+            if [ -f manifest.sig ]; then
+              gh release create sigpack manifest.json hashes.bin manifest.sig \
+                --title "Signature pack (rolling)" --notes-file RELEASE_NOTES.md
+            else
+              gh release create sigpack manifest.json hashes.bin \
+                --title "Signature pack (rolling)" --notes-file RELEASE_NOTES.md
+            fi
+          fi

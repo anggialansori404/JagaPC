@@ -70,7 +70,13 @@
     "engineReady": "Siap · mati saat santai, RAM bebas",
     "engineMissing": "Belum terpasang — scan lengkap belum tersedia",
     "off": "MATI",
-    "later": "TAHAP BERIKUTNYA"
+    "later": "TAHAP BERIKUTNYA",
+    "engineDownloading": "Mengunduh mesin… {percent}%",
+    "engineStageDownload": "Mengunduh paket ClamAV resmi (~50 MB)",
+    "engineStageUnpack": "Membuka paket mesin…",
+    "engineStageDatabase": "Mengunduh database virus mesin (~110 MB), bisa beberapa menit",
+    "engineReadyVersion": "Siap · versi {version} · mati saat santai, RAM bebas",
+    "engineSystem": "Terpasang di sistem · versi {version}"
   },
   "actions": {
     "scanUsb": "Scan Flashdisk",
@@ -88,7 +94,10 @@
     "exportLog": "Ekspor Catatan",
     "scanAll": "Scan Semua PC",
     "addPc": "Tambah PC",
-    "downloadEngine": "Unduh & Aktifkan"
+    "downloadEngine": "Unduh & Aktifkan",
+    "deepScan": "Scan Lengkap",
+    "removeEngine": "Hapus Mesin",
+    "updateEngineDb": "Update Database Mesin"
   },
   "scan": {
     "progress": "68% · 1.284 dari 1.891 file · perkiraan 40 detik lagi",
@@ -175,7 +184,11 @@
   },
   "statusbar": {
     "database": "Database: bawaan · paket tanda tangan menyusul",
-    "engine": "Mesin ClamAV: belum terpasang"
+    "engine": "Mesin ClamAV: belum terpasang",
+    "databasePack": "Database: {version} · {count} tanda tangan",
+    "databaseUnsigned": "Database: {version} · paket belum ditandatangani",
+    "engineReady": "Mesin ClamAV: siap · {version}",
+    "engineDownloading": "Mesin ClamAV: mengunduh {percent}%"
   },
   "todo": {
     "legend": "Yang Perlu Dilakukan",
@@ -209,7 +222,14 @@
     "cancel": "Batalkan Scan",
     "lastScan": "Scan terakhir: {root} · {files} file · {danger} berbahaya · {caution} hati-hati",
     "quarantineItem": "Karantina",
-    "quarantinedItem": "{name} masuk karantina."
+    "quarantinedItem": "{name} masuk karantina.",
+    "deepLegend": "Scan Lengkap · Mesin ClamAV",
+    "deepSub": "Memakai mesin ClamAV untuk membongkar isi file di lokasi di atas. Memakai sekitar 1,2 GB RAM selama scan, lalu mesin mati sendiri setelah 5 menit.",
+    "deepNeedPath": "Isi lokasi dulu, lalu Scan Lengkap.",
+    "deepLightMode": "Mode ringan aktif: scan lengkap dimatikan. Matikan Mode ringan di Pengaturan untuk memakai mesin.",
+    "deepStarting": "Menyalakan mesin ClamAV, memuat database…",
+    "deepScanning": "Mesin ClamAV sedang memeriksa…",
+    "deepNotInstalled": "Mesin ClamAV belum terpasang. Pasang dulu di Pengaturan."
   },
   "reason": {
     "hashKnownBad": "Sidik jari file cocok dengan virus yang dikenal",
@@ -222,7 +242,8 @@
     "execMasquerade": "Program menyamar sebagai dokumen di folder sementara",
     "execInTemp": "Program berjalan dari folder sementara",
     "docNameExecutable": "Program memakai nama dokumen — hati-hati, ini bukan dokumen",
-    "unknownExecutable": "Hati-hati: program/arsip ini belum dikenal"
+    "unknownExecutable": "Hati-hati: program/arsip ini belum dikenal",
+    "clamavFound": "Terdeteksi mesin ClamAV"
   },
   "warnReason": {
     "neverScanned": "Belum pernah scan",
@@ -232,7 +253,9 @@
     "cautionFound": "Ada {caution} file hati-hati",
     "cautionFoundDetail": "Scan terakhir menemukan {caution} file yang belum dikenal atau disembunyikan. Periksa di tab Scan.",
     "scanCancelled": "Scan terakhir dibatalkan",
-    "scanCancelledDetail": "Pemeriksaan belum selesai, jadi belum bisa dibilang aman. Jalankan scan lagi sampai tuntas."
+    "scanCancelledDetail": "Pemeriksaan belum selesai, jadi belum bisa dibilang aman. Jalankan scan lagi sampai tuntas.",
+    "databaseStale": "Database virus sudah lama",
+    "databaseStaleDetail": "Paket tanda tangan terakhir diperbarui lebih dari 7 hari lalu. Tekan Update Database untuk memperbarui."
   },
   "usbPrompt": {
     "title": "Flashdisk terdeteksi: {drive}",
@@ -249,6 +272,24 @@
     "quarantine_restore": "Dikembalikan dari karantina",
     "quarantine_delete": "Dihapus dari karantina",
     "settings_changed": "Pengaturan diubah",
-    "audit_export": "Catatan diekspor"
+    "audit_export": "Catatan diekspor",
+    "pack_updated": "Database diperbarui",
+    "engine_installed": "Mesin ClamAV dipasang",
+    "engine_db_updated": "Database mesin diperbarui",
+    "engine_removed": "Mesin ClamAV dihapus",
+    "deep_scan_finished": "Scan lengkap selesai"
+  },
+  "database": {
+    "updated": "Database diperbarui: versi {version}, {count} tanda tangan.",
+    "updateError": "Update database gagal: {message}",
+    "updating": "Mengunduh database… {percent}%",
+    "unsignedNote": "Paket ini belum ditandatangani (dev)."
+  },
+  "engine": {
+    "installError": "Pasang mesin gagal: {message}",
+    "installed": "Mesin ClamAV siap, versi {version}.",
+    "removed": "Mesin ClamAV (salinan JagaPC) dihapus.",
+    "dbUpdated": "Database mesin diperbarui.",
+    "confirmRemove": "Hapus mesin ClamAV salinan JagaPC? Database mesin ikut terhapus."
   }
 }

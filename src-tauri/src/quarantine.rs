@@ -467,6 +467,8 @@ mod tests {
             hidden: false,
             system: false,
             sha256: None,
+            detector: "jagapc".into(),
+            detail: None,
         }
     }
 
@@ -563,7 +565,7 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, c).unwrap();
         }
-        let report = scan_path(&usb, &BuiltinHashes::default(), &mut |_| {}).unwrap();
+        let report = scan_path(&usb, &BuiltinHashes, &mut |_| {}).unwrap();
         assert!(report.danger_count >= 3, "{:?}", report.findings);
         let ids: Vec<String> = report.findings.iter().map(|f| f.id.clone()).collect();
 

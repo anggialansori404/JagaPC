@@ -15,6 +15,16 @@ interface Finding {
   id: string; path: string; name: string; is_dir: boolean; size: number;
   verdict: Verdict; rule_id: string; reason_code: string; action: string;
   hidden: boolean; system: boolean; sha256: string | null;
+  detector: string; detail: string | null;
+}
+interface PackInfo {
+  installed: boolean; version: string | null; created_at_unix: number | null;
+  total: number; signed: boolean; stale: boolean;
+}
+interface EngineStatus {
+  state: string; version: string | null; source: string | null;
+  db_updated_unix: number | null; downloading_percent: number | null;
+  message: string | null;
 }
 interface ScanReport {
   root: string; cancelled: boolean; scanned_files: number; scanned_dirs: number;
@@ -35,6 +45,7 @@ interface LastScan {
 interface AppStateView {
   settings: Settings; last_scan: LastScan | null;
   state: StateKey; state_reason: string; scanning: boolean; quarantine_count: number;
+  pack: PackInfo; engine: EngineStatus;
 }
 interface Progress { scanned_files: number; scanned_dirs: number; findings: number; current_path: string }
 interface Drive { path: string; label: string }
@@ -58,6 +69,10 @@ export default function App() {
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [vaultMsg, setVaultMsg] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ kind: "restore" | "delete"; item: QuarantineItem } | null>(null);
+  const [packPercent, setPackPercent] = useState<number | null>(null);
+  const [dbMsg, setDbMsg] = useState<string | null>(null);
+  const [engineMsg, setEngineMsg] = useState<string | null>(null);
+  const [deepStage, setDeepStage] = useState<string | null>(null);
   const locale = resolveLocale(pref);
   const t = useMemo(() => messages[locale], [locale]);
   const state: StateKey = scanning ? "scan" : appState?.state ?? "warn";
@@ -113,6 +128,8 @@ export default function App() {
     const unlisteners: Array<Promise<() => void>> = [
       listen<AppStateView>("app-state", (e) => setAppState(e.payload)),
       listen<Progress>("scan-progress", (e) => setProgress(e.payload)),
+      listen<number | null>("pack-progress", (e) => setPackPercent(e.payload)),
+      listen<string>("deep-scan-stage", (e) => setDeepStage(e.payload)),
       listen("tray-quick-scan", () => { void runScanCommand("scan_quick", {}); }),
       listen<Drive>("usb-inserted", (e) => {
         // Mode is enforced backend-side too; here we prompt or auto-scan.
@@ -187,6 +204,48 @@ export default function App() {
       void refreshVault();
     } catch (e) { setVaultMsg(fmt(t.quarantine.error, { message: String(e) })); }
   };
+  const updateDatabase = async () => {
+    setDbMsg(fmt(t.database.updating, { percent: 0 }));
+    try {
+      const pack = await invoke<PackInfo>("update_database");
+      setDbMsg(fmt(t.database.updated, { version: pack.version ?? "", count: pack.total })
+        + (pack.signed ? "" : " " + t.database.unsignedNote));
+      void refreshState();
+    } catch (e) {
+      setDbMsg(fmt(t.database.updateError, { message: String(e) }));
+    } finally { setPackPercent(null); }
+  };
+  const engineInstall = async () => {
+    setEngineMsg(null);
+    try {
+      const st = await invoke<EngineStatus>("engine_install");
+      setEngineMsg(fmt(t.engine.installed, { version: st.version ?? "" }));
+    } catch (e) { setEngineMsg(fmt(t.engine.installError, { message: String(e) })); }
+    void refreshState();
+  };
+  const engineRemove = async () => {
+    try {
+      await invoke("engine_remove");
+      setEngineMsg(t.engine.removed);
+    } catch (e) { setEngineMsg(fmt(t.engine.installError, { message: String(e) })); }
+    void refreshState();
+  };
+  const engineUpdateDb = async () => {
+    try {
+      await invoke("engine_update_db");
+      setEngineMsg(t.engine.dbUpdated);
+    } catch (e) { setEngineMsg(fmt(t.engine.installError, { message: String(e) })); }
+    void refreshState();
+  };
+  const deepScan = async () => {
+    if (!scanPath.trim()) { setScanError(t.scanReal.deepNeedPath); return; }
+    if (settings?.light_mode) { setScanError(t.scanReal.deepLightMode); return; }
+    if (appState?.engine.state !== "ready") { setScanError(t.scanReal.deepNotInstalled); return; }
+    setDeepStage("starting");
+    try {
+      await runScanCommand("deep_scan", { path: scanPath.trim() });
+    } finally { setDeepStage(null); }
+  };
   const fmtDate = (unix: number) =>
     new Intl.DateTimeFormat(locale === "id" ? "id-ID" : "en-GB",
       { dateStyle: "medium", timeStyle: "short" }).format(new Date(unix * 1000));
@@ -205,6 +264,7 @@ export default function App() {
         detail: fmt(t.warnReason.cautionFoundDetail, { caution }),
       };
       case "scan_cancelled": return { reason: t.warnReason.scanCancelled, detail: t.warnReason.scanCancelledDetail };
+      case "database_stale": return { reason: t.warnReason.databaseStale, detail: t.warnReason.databaseStaleDetail };
       default: return { reason: t.warnReason.neverScanned, detail: t.warnReason.neverScannedDetail };
     }
   };
@@ -227,13 +287,37 @@ export default function App() {
   const badgeCount = appState?.quarantine_count ?? vault.length;
   const filledSegments = progress ? Math.min(24, Math.floor(progress.scanned_files / 25) % 25) : 0;
 
+  const engineSub = () => {
+    const e = appState?.engine;
+    if (!e || e.state === "not_installed") return t.protection.engineMissing;
+    if (e.state === "downloading") {
+      if (e.message === "unpack") return t.protection.engineStageUnpack;
+      if (e.message === "database") return t.protection.engineStageDatabase;
+      return t.protection.engineStageDownload;
+    }
+    return e.source === "system"
+      ? fmt(t.protection.engineSystem, { version: e.version ?? "" })
+      : fmt(t.protection.engineReadyVersion, { version: e.version ?? "" });
+  };
+  const pack = appState?.pack;
+  const databaseStatus = !pack?.installed
+    ? t.statusbar.database
+    : pack.signed
+      ? fmt(t.statusbar.databasePack, { version: pack.version ?? "", count: pack.total })
+      : fmt(t.statusbar.databaseUnsigned, { version: pack.version ?? "" });
+  const engineStatusText = appState?.engine.state === "ready"
+    ? fmt(t.statusbar.engineReady, { version: appState.engine.version ?? "" })
+    : appState?.engine.state === "downloading"
+      ? fmt(t.statusbar.engineDownloading, { percent: appState.engine.downloading_percent ?? 0 })
+      : t.statusbar.engine;
+
   const findingsTable = report && report.findings.length > 0 && (
     <div className="tblwrap"><table>
       <thead><tr><th>{t.scanReal.colFile}</th><th>{t.scanReal.colReason}</th><th>{t.scanReal.colVerdict}</th></tr></thead>
       <tbody>
         {report.findings.map((f) => (
           <tr key={f.id}><td><b>{f.name}</b><br /><small>{f.path}</small></td>
-            <td>{reasonText(f.reason_code)}</td>
+            <td>{reasonText(f.reason_code)}{f.detail && <><br /><small>{f.detail}</small></>}</td>
             <td className={f.verdict === "berbahaya" ? "red" : "amber"}>
               <b>{t.scanReal.verdict[f.verdict]}</b>
               {f.verdict === "hati_hati" && f.action !== "unhide" && !f.is_dir && (<>
@@ -260,8 +344,10 @@ export default function App() {
       <button className="btn" disabled={scanning} onClick={() => void runScanCommand("scan_quick", {})}>
         <BtnIcon name="pc" />{t.actions.scanQuick}
       </button>
-      <button className="btn" disabled title={t.statusbar.database}>
-        <BtnIcon name="db" />{t.actions.updateDb}
+      <button className="btn" disabled={packPercent !== null} onClick={() => void updateDatabase()}>
+        <BtnIcon name="db" />{packPercent !== null
+          ? fmt(t.database.updating, { percent: packPercent })
+          : t.actions.updateDb}
       </button>
     </div>
   );
@@ -346,8 +432,12 @@ export default function App() {
                 <span className="tx"><b>{t.protection.copy}</b><small>{t.protection.copySub}</small></span>
                 <span className="st amber">{t.protection.later}</span></label>
               <div className="chk">
-                <span className="tx"><b>{t.protection.engine}</b><small>{t.protection.engineMissing}</small></span>
-                <span className="st amber">{t.protection.missing}</span></div>
+                <span className="tx"><b>{t.protection.engine}</b><small>{engineSub()}</small></span>
+                <span className={`st ${appState?.engine.state === "ready" ? "green" : "amber"}`}>
+                  {appState?.engine.state === "ready" ? t.protection.ready
+                    : appState?.engine.state === "downloading" ? fmt(t.protection.engineDownloading, { percent: appState.engine.downloading_percent ?? 0 })
+                    : t.protection.missing}
+                </span></div>
             </fieldset>
             {state === "bad" && report ? (<>{findingsTable}
               <div className="actions">
@@ -356,6 +446,7 @@ export default function App() {
               </div>
               {cleanMsg && <p className="note">{cleanMsg}</p>}
             </>) : scanButtons}
+            {dbMsg && <p className="note">{dbMsg}</p>}
             {last && <p className="note">{fmt(t.scanReal.lastScan, {
               root: last.root, files: last.scanned_files,
               danger: last.danger_count, caution: last.caution_count,
@@ -386,6 +477,15 @@ export default function App() {
                   <BtnIcon name="usb" />{scanning ? t.scanReal.scanning : t.scanReal.scanNow}
                 </button>
               </span></span></div>
+          </fieldset>
+          <fieldset><legend>{t.scanReal.deepLegend}</legend>
+            <div className="chk"><span className="tx"><small>{t.scanReal.deepSub}</small></span>
+              <span className="st"><button className="btn" disabled={scanning}
+                onClick={() => void deepScan()}>
+                <BtnIcon name="pc" />{t.actions.deepScan}</button></span></div>
+            {deepStage && <div className="chk"><span className="tx"><small>
+              {deepStage === "starting" ? t.scanReal.deepStarting : t.scanReal.deepScanning}
+            </small></span></div>}
           </fieldset>
           {scanning && (<>
             <div className="progress">{Array.from({ length: 24 }, (_, i) => <i key={i} className={i >= filledSegments ? "off" : ""} />)}</div>
@@ -513,8 +613,25 @@ export default function App() {
               </span></div>
           </fieldset>
           <fieldset><legend>{t.protection.engine}</legend>
-            <div className="chk"><span className="tx"><b>{t.protection.engine}</b><small>{t.protection.engineMissing}</small></span>
-              <span className="st amber">{t.protection.missing}</span></div>
+            <div className="chk"><span className="tx"><b>{t.protection.engine}</b><small>{engineSub()}</small></span>
+              <span className="st"><span className="actions">
+                {appState?.engine.state === "ready" ? (<>
+                  {appState.engine.source === "managed" && (<>
+                    <button className="btn" onClick={() => void engineUpdateDb()}>
+                      <BtnIcon name="db" />{t.actions.updateEngineDb}</button>
+                    <button className="btn" onClick={() => void engineRemove()}>
+                      <BtnIcon name="x" />{t.actions.removeEngine}</button>
+                  </>)}
+                </>) : (
+                  <button className="btn primary" disabled={appState?.engine.state === "downloading"}
+                    onClick={() => void engineInstall()}>
+                    <BtnIcon name="db" />{appState?.engine.state === "downloading"
+                      ? fmt(t.protection.engineDownloading, { percent: appState.engine.downloading_percent ?? 0 })
+                      : t.actions.downloadEngine}
+                  </button>
+                )}
+              </span></span></div>
+            {engineMsg && <div className="chk"><span className="tx"><small>{engineMsg}</small></span></div>}
           </fieldset>
           <fieldset><legend>{t.settings.general}</legend>
             <label className="chk"><input type="checkbox" checked={settings?.auto_update ?? true}
@@ -530,8 +647,8 @@ export default function App() {
 
       <div className="statusbar">
         <div><span className="dot" style={{ background: DOT[state] }} />{s.status}</div>
-        <div>{t.statusbar.database}</div>
-        <div>{t.statusbar.engine}</div>
+        <div>{databaseStatus}</div>
+        <div>{engineStatusText}</div>
         <div>{s.threat}</div>
       </div>
     </div>

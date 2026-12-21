@@ -70,7 +70,13 @@
     "engineReady": "Ready · off while idle, RAM free",
     "engineMissing": "Not installed — full scan not available yet",
     "off": "OFF",
-    "later": "COMING LATER"
+    "later": "COMING LATER",
+    "engineDownloading": "Downloading engine… {percent}%",
+    "engineStageDownload": "Downloading the official ClamAV package (~50 MB)",
+    "engineStageUnpack": "Unpacking the engine package…",
+    "engineStageDatabase": "Downloading the engine virus database (~110 MB), may take a few minutes",
+    "engineReadyVersion": "Ready · version {version} · off while idle, RAM free",
+    "engineSystem": "Installed on this system · version {version}"
   },
   "actions": {
     "scanUsb": "Scan Flash Drive",
@@ -88,7 +94,10 @@
     "exportLog": "Export Log",
     "scanAll": "Scan All PCs",
     "addPc": "Add PC",
-    "downloadEngine": "Download & Enable"
+    "downloadEngine": "Download & Enable",
+    "deepScan": "Deep Scan",
+    "removeEngine": "Remove Engine",
+    "updateEngineDb": "Update Engine Database"
   },
   "scan": {
     "progress": "68% · 1,284 of 1,891 files · about 40 seconds left",
@@ -175,7 +184,11 @@
   },
   "statusbar": {
     "database": "Database: built-in · signature pack coming",
-    "engine": "ClamAV engine: not installed"
+    "engine": "ClamAV engine: not installed",
+    "databasePack": "Database: {version} · {count} signatures",
+    "databaseUnsigned": "Database: {version} · unsigned pack",
+    "engineReady": "ClamAV engine: ready · {version}",
+    "engineDownloading": "ClamAV engine: downloading {percent}%"
   },
   "todo": {
     "legend": "To Do",
@@ -209,7 +222,14 @@
     "cancel": "Cancel Scan",
     "lastScan": "Last scan: {root} · {files} files · {danger} dangerous · {caution} caution",
     "quarantineItem": "Quarantine",
-    "quarantinedItem": "{name} moved to quarantine."
+    "quarantinedItem": "{name} moved to quarantine.",
+    "deepLegend": "Deep Scan · ClamAV Engine",
+    "deepSub": "Uses the ClamAV engine to unpack and inspect file contents at the location above. Uses about 1.2 GB RAM while scanning, then the engine stops itself after 5 minutes.",
+    "deepNeedPath": "Enter a location first, then Deep Scan.",
+    "deepLightMode": "Light mode is on: deep scan is disabled. Turn Light mode off in Settings to use the engine.",
+    "deepStarting": "Starting the ClamAV engine, loading database…",
+    "deepScanning": "ClamAV engine is scanning…",
+    "deepNotInstalled": "ClamAV engine is not installed yet. Install it in Settings first."
   },
   "reason": {
     "hashKnownBad": "File fingerprint matches a known virus",
@@ -222,7 +242,8 @@
     "execMasquerade": "Program disguised as a document in a temp folder",
     "execInTemp": "Program running from a temp folder",
     "docNameExecutable": "Program using a document name — careful, this is not a document",
-    "unknownExecutable": "Caution: this program/archive is not recognized yet"
+    "unknownExecutable": "Caution: this program/archive is not recognized yet",
+    "clamavFound": "Detected by the ClamAV engine"
   },
   "warnReason": {
     "neverScanned": "Never scanned yet",
@@ -232,7 +253,9 @@
     "cautionFound": "{caution} caution files found",
     "cautionFoundDetail": "The last scan found {caution} unrecognized or hidden files. Review them in the Scan tab.",
     "scanCancelled": "Last scan was cancelled",
-    "scanCancelledDetail": "The check did not finish, so it cannot be called safe yet. Run the scan again to completion."
+    "scanCancelledDetail": "The check did not finish, so it cannot be called safe yet. Run the scan again to completion.",
+    "databaseStale": "Virus database is old",
+    "databaseStaleDetail": "The signature pack was last updated more than 7 days ago. Press Update Database to refresh it."
   },
   "usbPrompt": {
     "title": "Flash drive detected: {drive}",
@@ -249,6 +272,24 @@
     "quarantine_restore": "Restored from quarantine",
     "quarantine_delete": "Deleted from quarantine",
     "settings_changed": "Settings changed",
-    "audit_export": "Log exported"
+    "audit_export": "Log exported",
+    "pack_updated": "Database updated",
+    "engine_installed": "ClamAV engine installed",
+    "engine_db_updated": "Engine database updated",
+    "engine_removed": "ClamAV engine removed",
+    "deep_scan_finished": "Deep scan finished"
+  },
+  "database": {
+    "updated": "Database updated: version {version}, {count} signatures.",
+    "updateError": "Database update failed: {message}",
+    "updating": "Downloading database… {percent}%",
+    "unsignedNote": "This pack is unsigned (dev)."
+  },
+  "engine": {
+    "installError": "Engine install failed: {message}",
+    "installed": "ClamAV engine ready, version {version}.",
+    "removed": "ClamAV engine (JagaPC copy) removed.",
+    "dbUpdated": "Engine database updated.",
+    "confirmRemove": "Remove JagaPC's ClamAV engine copy? Its database will be deleted too."
   }
 }

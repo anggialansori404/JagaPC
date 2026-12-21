@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -49,6 +49,16 @@ pub struct Finding {
     pub hidden: bool,
     pub system: bool,
     pub sha256: Option<String>,
+    /// "jagapc" (local rules) | "hash_pack" | "clamav" (deep scan).
+    #[serde(default = "default_detector")]
+    pub detector: String,
+    /// Extra detector detail, e.g. the ClamAV signature name.
+    #[serde(default)]
+    pub detail: Option<String>,
+}
+
+fn default_detector() -> String {
+    "jagapc".into()
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -71,28 +81,102 @@ pub struct Progress {
     pub current_path: String,
 }
 
-/// Hash lookup abstraction — Phase 4 swaps the builtin set for the
-/// signed ClamAV-derived pack without touching the scanner.
-pub trait HashLookup {
-    fn lookup(&self, sha256_hex: &str) -> Option<&'static str>;
+/// Digests computed in one streaming pass over a file.
+#[derive(Debug, Clone, Default)]
+pub struct FileHashes {
+    pub md5: [u8; 16],
+    pub sha1: [u8; 20],
+    pub sha256: [u8; 32],
 }
 
-pub struct BuiltinHashes {
-    set: HashMap<&'static str, &'static str>,
-}
-
-impl Default for BuiltinHashes {
-    fn default() -> Self {
-        let mut set = HashMap::new();
-        set.insert(EICAR_SHA256, "EICAR-Test-File");
-        Self { set }
+impl FileHashes {
+    pub fn sha256_hex(&self) -> String {
+        self.sha256.iter().map(|b| format!("{b:02x}")).collect()
     }
 }
+
+/// Hash lookup abstraction — builtin set (EICAR + own signatures) and
+/// the downloaded ClamAV-derived pack both implement this.
+pub trait HashLookup {
+    /// Returns a display name when any digest is known-bad.
+    fn lookup(&self, hashes: &FileHashes) -> Option<String>;
+}
+
+pub const EICAR_MD5: &str = "44d88612fea8a8f36de82e1278abb02f";
+
+fn hex32(s: &str) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    for i in 0..32 {
+        out[i] = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).unwrap_or(0);
+    }
+    out
+}
+fn hex16(s: &str) -> [u8; 16] {
+    let mut out = [0u8; 16];
+    for i in 0..16 {
+        out[i] = u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).unwrap_or(0);
+    }
+    out
+}
+
+/// Builtin fallback so a fresh install still catches the EICAR test
+/// vector before any pack download.
+#[derive(Default)]
+pub struct BuiltinHashes;
 
 impl HashLookup for BuiltinHashes {
-    fn lookup(&self, sha256_hex: &str) -> Option<&'static str> {
-        self.set.get(sha256_hex).copied()
+    fn lookup(&self, hashes: &FileHashes) -> Option<String> {
+        if hashes.sha256 == hex32(EICAR_SHA256) || hashes.md5 == hex16(EICAR_MD5) {
+            Some("EICAR-Test-File".into())
+        } else {
+            None
+        }
     }
+}
+
+/// Builtin + downloaded pack combined.
+pub struct CombinedHashes<'a> {
+    pub pack: Option<&'a crate::sigpack::PackHashes>,
+}
+
+impl HashLookup for CombinedHashes<'_> {
+    fn lookup(&self, hashes: &FileHashes) -> Option<String> {
+        if let Some(name) = BuiltinHashes.lookup(hashes) {
+            return Some(name);
+        }
+        let pack = self.pack?;
+        if pack.contains_md5(&hashes.md5)
+            || pack.contains_sha1(&hashes.sha1)
+            || pack.contains_sha256(&hashes.sha256)
+        {
+            Some("ClamAV-Database".into())
+        } else {
+            None
+        }
+    }
+}
+
+pub fn hash_file(path: &Path) -> io::Result<FileHashes> {
+    use md5::Digest as _;
+        let mut file = fs::File::open(path)?;
+    let mut md5 = md5::Md5::new();
+    let mut sha1 = sha1::Sha1::new();
+    let mut sha256 = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        md5.update(&buf[..n]);
+        sha1.update(&buf[..n]);
+        sha256.update(&buf[..n]);
+    }
+    Ok(FileHashes {
+        md5: md5.finalize().into(),
+        sha1: sha1.finalize().into(),
+        sha256: sha256.finalize().into(),
+    })
 }
 
 pub fn sha256_file(path: &Path) -> io::Result<String> {
@@ -293,6 +377,8 @@ fn make_finding(
         hidden: e.attrs.hidden,
         system: e.attrs.system,
         sha256,
+        detector: "jagapc".into(),
+        detail: None,
     }
 }
 
@@ -324,47 +410,35 @@ fn evaluate_dir(
         let lower = e.name.to_ascii_lowercase();
         let mut flagged = false;
 
-        // Hash lookup for risky / reasonably-sized files.
+        // Hash lookup for risky / reasonably-sized files: md5+sha1+
+        // sha256 in one streaming pass, matched against builtin + pack.
         let mut sha: Option<String> = None;
-        if !e.is_dir
+        let hashable = !e.is_dir
             && e.size <= HASH_MAX_BYTES
             && (EXEC_EXTS.contains(&ext.as_str())
                 || SCRIPT_EXTS.contains(&ext.as_str())
                 || ARCHIVE_EXTS.contains(&ext.as_str())
                 || ext == "lnk"
-                || ext == "com")
-        {
-            if let Ok(h) = sha256_file(&e.path) {
-                if hashes.lookup(&h).is_some() {
-                    out.push(make_finding(
+                || ext == "xlsm"
+                || ext == "docm"
+                || (e.size <= 4096 && lower.contains("eicar")));
+        if hashable {
+            if let Ok(digests) = hash_file(&e.path) {
+                sha = Some(digests.sha256_hex());
+                if let Some(name) = hashes.lookup(&digests) {
+                    let mut f = make_finding(
                         e,
                         Verdict::Berbahaya,
                         "hash_known_bad",
                         "reason.hashKnownBad",
                         Action::QuarantineLater,
-                        Some(h.clone()),
-                    ));
+                        sha.clone(),
+                    );
+                    f.detector = "hash_pack".into();
+                    f.detail = Some(name);
+                    out.push(f);
                     flagged = true;
                 }
-                sha = Some(h);
-            }
-        }
-        // EICAR can hide under any extension; hash small files too when
-        // the name hints at a test/dropped file.
-        if !flagged && !e.is_dir && e.size <= 4096 && lower.contains("eicar") {
-            if let Some(h) = sha256_file(&e.path)
-                .ok()
-                .filter(|h| hashes.lookup(h).is_some())
-            {
-                out.push(make_finding(
-                    e,
-                    Verdict::Berbahaya,
-                    "hash_known_bad",
-                    "reason.hashKnownBad",
-                    Action::QuarantineLater,
-                    Some(h),
-                ));
-                flagged = true;
             }
         }
 
@@ -806,7 +880,7 @@ mod tests {
     }
 
     fn scan(dir: &Path) -> ScanReport {
-        scan_path(dir, &BuiltinHashes::default(), &mut |_| {}).unwrap()
+        scan_path(dir, &BuiltinHashes, &mut |_| {}).unwrap()
     }
 
     fn rules(report: &ScanReport) -> Vec<&str> {
@@ -818,8 +892,12 @@ mod tests {
         let mut h = Sha256::new();
         h.update(EICAR_STRING.as_bytes());
         assert_eq!(format!("{:x}", h.finalize()), EICAR_SHA256);
+        let digests = FileHashes {
+            sha256: hex32(EICAR_SHA256),
+            ..Default::default()
+        };
         assert_eq!(
-            BuiltinHashes::default().lookup(EICAR_SHA256),
+            BuiltinHashes.lookup(&digests).as_deref(),
             Some("EICAR-Test-File")
         );
     }
@@ -997,14 +1075,14 @@ mod tests {
         }
         let cancel = std::sync::atomic::AtomicBool::new(true);
         let report =
-            scan_path_cancellable(&dir, &BuiltinHashes::default(), &mut |_| {}, &cancel).unwrap();
+            scan_path_cancellable(&dir, &BuiltinHashes, &mut |_| {}, &cancel).unwrap();
         assert!(report.cancelled);
         assert!(report.scanned_files < 20);
         // Multi-root merge + missing root skipped.
         let missing = dir.join("does-not-exist");
         let merged = scan_paths(
             &[dir.clone(), missing],
-            &BuiltinHashes::default(),
+            &BuiltinHashes,
             &mut |_| {},
             &std::sync::atomic::AtomicBool::new(false),
         );
@@ -1022,7 +1100,7 @@ mod tests {
         #[cfg(unix)]
         std::os::unix::fs::symlink(dir.join("a"), dir.join("loop")).unwrap();
         let mut progress_calls = 0;
-        let report = scan_path(&dir, &BuiltinHashes::default(), &mut |_| {
+        let report = scan_path(&dir, &BuiltinHashes, &mut |_| {
             progress_calls += 1
         })
         .unwrap();

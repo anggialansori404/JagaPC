@@ -11,6 +11,21 @@ signed signature-pack and app-update downloads.
 
 ## Status
 
+Phase 4 (v0.5.0): signature pack + optional ClamAV engine, per Sir's
+21 Dec decision. A scheduled GitHub Actions job builds a hash pack
+(~540k md5/sha1/sha256 hashes extracted from the official ClamAV
+database, merged with `signatures/own.json`) and publishes it to the
+rolling `sigpack` release; the client downloads it, verifies the
+ed25519 signature + manifest, installs atomically to app data, and
+matches hashes on-device (Update Database button + daily auto-check;
+stale >7 days shows Perlu Perhatian; builtin EICAR fallback). Optional
+full engine: Pengaturan can download the official ClamAV Windows x64
+package into app data (no admin; per-user install confirmed), write
+clamd/freshclam configs, and run deep scans on demand — clamd starts
+for the scan, stays warm 5 minutes, then stops and releases its
+~1.2 GB RAM. Light mode forces hash-only. Engine runs as a separate
+process; no libclamav is linked (GPL hygiene).
+
 Phase 3 (v0.4.0): quarantine vault in app data — dangerous findings are
 isolated under randomized `.jagaq` names with a metadata index
 (copy + SHA-256 verify + delete, cross-volume safe), restore/delete
@@ -69,16 +84,31 @@ npm run tauri build  # Windows NSIS installer (on Windows)
   GitHub Release with the installer. Updater signing activates when
   `TAURI_SIGNING_PRIVATE_KEY` secret is set; without it the build
   produces an unsigned installer.
-- Later phases add: signature-pack pipeline (Phase 4, scheduled),
-  signed OTA publishing (Phase 5).
+- `.github/workflows/sigpack.yml` — daily + manual: builds the hash
+  signature pack from database.clamav.net and updates the rolling
+  `sigpack` release. Signs with ed25519 when the `SIGPACK_SIGNING_KEY`
+  repo secret is set; without it, publishes a clearly-labelled
+  unsigned dev pack (`"signed": false` in the manifest, shown honestly
+  in the app). The private key is never committed.
+- Later phases add: signed OTA publishing (Phase 5).
+
+## Licensing notes
+
+- ClamAV is GPLv2; JagaPC only runs clamd/freshclam as separate
+  processes and never links libclamav.
+- The signature pack is derived from the ClamAV database: verify
+  ClamAV database redistribution terms before any commercial release.
+- The official ClamAV Windows zip publishes no SHA-256 checksum (only
+  a PGP signature); engine provisioning verifies TLS origin, zip
+  structure, and clamd presence.
 
 ## Phases
 
 0. Scaffold + CI + icons ✅ (this)
 1. Scanner core: walk, local rules, unhide/restore, synthetic-fixture tests ✅
 2. UI shell wired to real state, tray + USB watch, i18n complete ✅
-3. Quarantine vault + history/audit export
-4. Signature pack pipeline (ClamAV hashes, signing, publish)
+3. Quarantine vault + history/audit export ✅
+4. Signature pack pipeline + optional ClamAV engine ✅
 5. Download watcher, silent updates, NSIS + signed OTA
 6. Hardening: false-positive pass, low-end perf, beta
 

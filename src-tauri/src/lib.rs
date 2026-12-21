@@ -1,14 +1,16 @@
 // Scanner API surface is ahead of the UI wiring (Phase 3+ consume the
 // rest); dead-code lints would flag the not-yet-used parts.
+mod engine;
 #[allow(dead_code)]
 mod quarantine;
 #[allow(dead_code)]
 mod scanner;
+mod sigpack;
 mod state;
 mod usb;
 
 use quarantine::{AuditEntry, AuditLog, QuarantineItem, RestoreOutcome, Vault};
-use scanner::{BuiltinHashes, CleanReport, Finding, Progress, ScanReport, Verdict};
+use scanner::{CleanReport, CombinedHashes, Finding, Progress, ScanReport, Verdict};
 use state::{derive_state, PersistedState, ProtectionState, Settings};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -32,6 +34,11 @@ struct AppState {
     cancel: AtomicBool,
     /// App data dir: quarantine vault + audit log live here.
     data_dir: Mutex<Option<PathBuf>>,
+    /// Loaded signature pack hashes (None = builtin only).
+    pack_hashes: Mutex<Option<sigpack::PackHashes>>,
+    /// Runtime engine status (downloading progress etc.).
+    engine_status: Mutex<Option<engine::EngineStatus>>,
+    daemon: engine::Daemon,
 }
 
 impl AppState {
@@ -43,6 +50,9 @@ impl AppState {
             scanning: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
             data_dir: Mutex::new(None),
+            pack_hashes: Mutex::new(None),
+            engine_status: Mutex::new(None),
+            daemon: engine::Daemon::new(),
         }
     }
     fn save(&self) {
@@ -73,12 +83,41 @@ impl AppState {
             log.append(event, detail);
         }
     }
+    fn data_path(&self) -> Option<PathBuf> {
+        self.data_dir.lock().ok().and_then(|d| d.clone())
+    }
+    fn pack_info(&self) -> sigpack::PackInfo {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        match self.data_path() {
+            Some(dir) => sigpack::pack_info(&dir, now),
+            None => sigpack::PackInfo::builtin(),
+        }
+    }
+    fn reload_pack(&self) {
+        if let Some(dir) = self.data_path() {
+            let loaded = sigpack::load_installed(&dir).map(|(_, hashes)| hashes);
+            *self.pack_hashes.lock().unwrap() = loaded;
+        }
+    }
+    fn engine_status(&self) -> engine::EngineStatus {
+        if let Some(status) = self.engine_status.lock().unwrap().clone() {
+            return status;
+        }
+        match self.data_path() {
+            Some(dir) => engine::status(&dir),
+            None => engine::EngineStatus::not_installed(),
+        }
+    }
     fn protection(&self) -> (ProtectionState, &'static str) {
         let p = self.persisted.lock().unwrap();
         derive_state(
             self.scanning.load(Ordering::Relaxed),
             &p.settings,
             p.last_scan.as_ref(),
+            self.pack_info().stale,
         )
     }
 }
@@ -91,6 +130,8 @@ struct AppStateView {
     state_reason: String,
     scanning: bool,
     quarantine_count: usize,
+    pack: sigpack::PackInfo,
+    engine: engine::EngineStatus,
 }
 
 fn view(state: &AppState) -> AppStateView {
@@ -103,6 +144,8 @@ fn view(state: &AppState) -> AppStateView {
         state_reason: reason.to_string(),
         scanning: state.scanning.load(Ordering::Relaxed),
         quarantine_count: state.vault().map(|v| v.count()).unwrap_or(0),
+        pack: state.pack_info(),
+        engine: state.engine_status(),
     }
 }
 
@@ -238,12 +281,12 @@ fn run_scan(
             let _ = app2.emit("scan-progress", &p);
         }
     };
-    let report = scanner::scan_paths(
-        &roots,
-        &BuiltinHashes::default(),
-        &mut progress,
-        &state.cancel,
-    );
+    let pack_guard = state.pack_hashes.lock().unwrap();
+    let combined = CombinedHashes {
+        pack: pack_guard.as_ref(),
+    };
+    let report = scanner::scan_paths(&roots, &combined, &mut progress, &state.cancel);
+    drop(pack_guard);
 
     {
         let mut store = state.last_findings.lock().unwrap();
@@ -530,6 +573,245 @@ fn export_audit(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<Strin
     Ok(dest.to_string_lossy().into_owned())
 }
 
+
+fn now_unix() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Manual "Update Database": download + verify + install the pack.
+#[tauri::command]
+async fn update_database(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<sigpack::PackInfo, String> {
+    let state = state.inner().clone();
+    let dir = state.data_path().ok_or("app data dir not ready")?;
+    let app2 = app.clone();
+    let manifest = tauri::async_runtime::spawn_blocking(move || {
+        let mut progress = |done: u64, total: Option<u64>| {
+            let percent = total.and_then(|t| (done * 100).checked_div(t));
+            let _ = app2.emit("pack-progress", percent);
+        };
+        sigpack::download_and_install(&dir, &mut progress)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())?;
+    state.reload_pack();
+    {
+        let mut p = state.persisted.lock().unwrap();
+        p.last_pack_check_unix = now_unix();
+    }
+    state.audit_log(
+        "pack_updated",
+        serde_json::json!({
+            "version": manifest.version,
+            "total": manifest.counts.total,
+            "signed": manifest.signed,
+        }),
+    );
+    state.save();
+    emit_state(&app);
+    Ok(state.pack_info())
+}
+
+/// Install the optional ClamAV engine (managed download + freshclam).
+#[tauri::command]
+async fn engine_install(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<engine::EngineStatus, String> {
+    let state = state.inner().clone();
+    let dir = state.data_path().ok_or("app data dir not ready")?;
+    *state.engine_status.lock().unwrap() = Some(engine::EngineStatus {
+        state: "downloading".into(),
+        version: None,
+        source: Some("managed".into()),
+        db_updated_unix: None,
+        downloading_percent: Some(0),
+        message: None,
+    });
+    emit_state(&app);
+    let app2 = app.clone();
+    let state2 = state.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let mut progress = |stage: &str, percent: Option<u64>| {
+            *state2.engine_status.lock().unwrap() = Some(engine::EngineStatus {
+                state: "downloading".into(),
+                version: None,
+                source: Some("managed".into()),
+                db_updated_unix: None,
+                downloading_percent: percent,
+                message: Some(stage.to_string()),
+            });
+            emit_state(&app2);
+        };
+        engine::install(&dir, &mut progress)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    *state.engine_status.lock().unwrap() = None;
+    match result {
+        Ok(status) => {
+            state.audit_log(
+                "engine_installed",
+                serde_json::json!({"version": status.version}),
+            );
+            emit_state(&app);
+            Ok(status)
+        }
+        Err(e) => {
+            emit_state(&app);
+            Err(e.to_string())
+        }
+    }
+}
+
+/// Update the engine database via freshclam (managed copy only).
+#[tauri::command]
+async fn engine_update_db(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<engine::EngineStatus, String> {
+    let state = state.inner().clone();
+    let dir = state.data_path().ok_or("app data dir not ready")?;
+    tauri::async_runtime::spawn_blocking(move || engine::run_freshclam(&dir))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    state.audit_log("engine_db_updated", serde_json::json!({}));
+    emit_state(&app);
+    Ok(state.engine_status())
+}
+
+/// Remove the managed engine copy (system installs are never touched).
+#[tauri::command]
+fn engine_remove(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<engine::EngineStatus, String> {
+    let dir = state.data_path().ok_or("app data dir not ready")?;
+    state.daemon.stop();
+    engine::remove_managed(&dir).map_err(|e| e.to_string())?;
+    state.audit_log("engine_removed", serde_json::json!({}));
+    emit_state(&app);
+    Ok(state.engine_status())
+}
+
+/// Deep scan with the ClamAV engine (on-demand clamd, warm 5 min).
+/// Light mode forces hash-only: deep scan is refused with a clear error.
+#[tauri::command]
+async fn deep_scan(
+    path: String,
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<ScanReport, String> {
+    if state.persisted.lock().unwrap().settings.light_mode {
+        return Err("light_mode".into());
+    }
+    if state.scanning.swap(true, Ordering::Relaxed) {
+        return Err("scan already running".into());
+    }
+    let state = state.inner().clone();
+    let dir = match state.data_path() {
+        Some(d) => d,
+        None => {
+            state.scanning.store(false, Ordering::Relaxed);
+            return Err("app data dir not ready".into());
+        }
+    };
+    emit_state(&app);
+    let app2 = app.clone();
+    let state2 = state.clone();
+    let target = PathBuf::from(&path);
+    let hits = tauri::async_runtime::spawn_blocking(move || {
+        let mut progress = |stage: &str| {
+            let _ = app2.emit("deep-scan-stage", stage);
+        };
+        engine::deep_scan(&dir, &state2.daemon, &target, &mut progress)
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    state.scanning.store(false, Ordering::Relaxed);
+    let hits = match hits {
+        Ok(h) => h,
+        Err(e) => {
+            emit_state(&app);
+            return Err(e.to_string());
+        }
+    };
+    let findings: Vec<Finding> = hits
+        .iter()
+        .map(|hit| {
+            let p = PathBuf::from(&hit.path);
+            Finding {
+                id: format!(
+                    "{:x}",
+                    <sha2::Sha256 as sha2::Digest>::digest(hit.path.as_bytes())
+                )[..16]
+                    .to_string(),
+                name: p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| hit.path.clone()),
+                path: hit.path.clone(),
+                is_dir: false,
+                size: std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0),
+                verdict: Verdict::Berbahaya,
+                rule_id: "clamav_engine".into(),
+                reason_code: "reason.clamavFound".into(),
+                action: scanner::Action::QuarantineLater,
+                hidden: false,
+                system: false,
+                sha256: scanner::hash_file(&p).ok().map(|h| h.sha256_hex()),
+                detector: "clamav".into(),
+                detail: Some(hit.signature.clone()),
+            }
+        })
+        .collect();
+    let report = ScanReport {
+        root: path.clone(),
+        cancelled: false,
+        scanned_files: 0,
+        scanned_dirs: 0,
+        skipped: 0,
+        danger_count: findings.len() as u64,
+        caution_count: 0,
+        findings,
+    };
+    {
+        let mut store = state.last_findings.lock().unwrap();
+        store.clear();
+        for f in &report.findings {
+            store.insert(f.id.clone(), f.clone());
+        }
+    }
+    {
+        let mut p = state.persisted.lock().unwrap();
+        p.last_scan = Some(state::LastScanSummary {
+            root: path.clone(),
+            kind: "deep".into(),
+            finished_at_unix: now_unix(),
+            scanned_files: 0,
+            danger_count: report.danger_count,
+            caution_count: 0,
+            findings_count: report.findings.len() as u64,
+            cancelled: false,
+            cleaned_unhidden: 0,
+        });
+    }
+    state.audit_log(
+        "deep_scan_finished",
+        serde_json::json!({"root": path, "danger": report.danger_count}),
+    );
+    state.save();
+    emit_state(&app);
+    Ok(report)
+}
+
 /// USB insertion watch: poll removable drives every 2s; on a new drive
 /// (and protection enabled + mode not Off) show the window and emit
 /// "usb-inserted" — the frontend prompts or auto-scans per usb_mode.
@@ -563,6 +845,42 @@ fn spawn_usb_watch(app: AppHandle) {
     });
 }
 
+
+/// Auto signature-pack check on start: at most daily, only when the
+/// auto-update setting is on. Failures are silent (offline is normal);
+/// the status bar keeps showing the honest installed version.
+fn spawn_pack_auto_check(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(5));
+        let state = app.state::<Arc<AppState>>().inner().clone();
+        let (enabled, last_check) = {
+            let p = state.persisted.lock().unwrap();
+            (p.settings.auto_update, p.last_pack_check_unix)
+        };
+        if !enabled || now_unix().saturating_sub(last_check) < 24 * 3600 {
+            return;
+        }
+        let Some(dir) = state.data_path() else { return };
+        if sigpack::download_and_install(&dir, &mut |_, _| {}).is_ok() {
+            state.reload_pack();
+            state.persisted.lock().unwrap().last_pack_check_unix = now_unix();
+            state.save();
+            emit_state(&app);
+        }
+    });
+}
+
+/// Stop clamd after 5 idle minutes, releasing its database RAM.
+fn spawn_daemon_reaper(app: AppHandle) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_secs(30));
+        let state = app.state::<Arc<AppState>>();
+        if state.daemon.running() && state.daemon.idle_secs() >= engine::WARM_SECS {
+            state.daemon.stop();
+        }
+    });
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -589,7 +907,12 @@ pub fn run() {
             restore_quarantine,
             delete_quarantine,
             list_audit,
-            export_audit
+            export_audit,
+            update_database,
+            engine_install,
+            engine_update_db,
+            engine_remove,
+            deep_scan
         ])
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app);
@@ -636,7 +959,10 @@ pub fn run() {
                     }
                 })
                 .build(app)?;
+            state.reload_pack();
             spawn_usb_watch(app.handle().clone());
+            spawn_pack_auto_check(app.handle().clone());
+            spawn_daemon_reaper(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
