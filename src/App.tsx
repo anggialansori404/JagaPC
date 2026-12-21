@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { exit } from "@tauri-apps/plugin-process";
 import { LanguagePref, loadPref, messages, resolveLocale, savePref } from "./i18n";
 import { BtnIcon, LampIcon } from "./icons";
 
@@ -116,6 +117,12 @@ export default function App() {
   const [trustMsg, setTrustMsg] = useState<string | null>(null);
   const [trustAllConfirm, setTrustAllConfirm] = useState<Finding[] | null>(null);
   const [logMsg, setLogMsg] = useState<string | null>(null);
+  const [modal, setModal] = useState<null | "trusted" | "findings" | "about">(null);
+  const [menuOpen, setMenuOpen] = useState<null | "file" | "scan" | "tools" | "help">(null);
+  const [trustSearch, setTrustSearch] = useState("");
+  const [findingSearch, setFindingSearch] = useState("");
+  const [revokeAllConfirm, setRevokeAllConfirm] = useState(false);
+  const pathInputRef = useRef<HTMLInputElement | null>(null);
   const locale = resolveLocale(pref);
   const t = useMemo(() => messages[locale], [locale]);
   const state: StateKey = scanning ? "scan" : appState?.state ?? "warn";
@@ -157,6 +164,7 @@ export default function App() {
       setReport(r);
       // Danger-first view when danger exists, else everything.
       setFindingFilter(r.danger_count > 0 ? "danger" : "all");
+      if (r.findings.length > 0) setModal("findings");
     } catch (e) {
       setScanError(fmt(t.scanReal.error, { message: String(e) }));
     } finally {
@@ -312,7 +320,7 @@ export default function App() {
   const refreshTrusted = useCallback(async () => {
     try { setTrusted(await invoke<TrustEntry[]>("list_trusted")); } catch { /* browser dev */ }
   }, []);
-  useEffect(() => { if (tab === "settings") void refreshTrusted(); }, [tab, refreshTrusted]);
+  useEffect(() => { if (tab === "settings" || modal === "trusted") void refreshTrusted(); }, [tab, modal, refreshTrusted]);
   const revokeTrust = async (entry: TrustEntry) => {
     try {
       await invoke("revoke_trust", { sha256: entry.sha256 });
@@ -525,7 +533,10 @@ export default function App() {
         </span>)}
       </td></tr>
   );
-  const sortedFindings = [...(report?.findings ?? [])].sort((a, b) =>
+  const sortedFindings = [...(report?.findings ?? [])]
+    .filter((f) => !findingSearch.trim() ||
+      `${f.name} ${f.path}`.toLowerCase().includes(findingSearch.trim().toLowerCase()))
+    .sort((a, b) =>
     ((a.verdict === "berbahaya" ? 0 : 1) - (b.verdict === "berbahaya" ? 0 : 1)) ||
     ((b.modified_unix ?? 0) - (a.modified_unix ?? 0)));
   const dangerFindings = sortedFindings.filter((f) => f.verdict === "berbahaya");
@@ -634,17 +645,35 @@ export default function App() {
       </tbody></table></div>
   </>);
 
+  const scanFirstUsb = async () => {
+    try {
+      const found = await invoke<Drive[]>("list_removable_drives");
+      setDrives(found);
+      if (found.length === 0) { setScanError(t.usbPrompt.noDrive); setTab("scan"); }
+      else void scanUsbDrive(found[0].path);
+    } catch (e) { setScanError(fmt(t.scanReal.error, { message: String(e) })); }
+  };
+  const openExternal = async (url: string) => {
+    try { await invoke("open_url", { url }); }
+    catch { window.open(url, "_blank"); }
+  };
+  const revokeAllTrust = async () => {
+    setRevokeAllConfirm(false);
+    for (const entry of trusted) {
+      try { await invoke("revoke_trust", { sha256: entry.sha256 }); } catch { /* continue */ }
+    }
+    void refreshTrusted();
+  };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setModal(null); setMenuOpen(null); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const scanButtons = (
     <div className="actions">
-      <button className="btn primary" disabled={scanning}
-        onClick={async () => {
-          try {
-            const found = await invoke<Drive[]>("list_removable_drives");
-            setDrives(found);
-            if (found.length === 0) { setScanError(t.usbPrompt.noDrive); setTab("scan"); }
-            else void scanUsbDrive(found[0].path);
-          } catch (e) { setScanError(fmt(t.scanReal.error, { message: String(e) })); }
-        }}>
+      <button className="btn primary" disabled={scanning} onClick={() => void scanFirstUsb()}>
         <BtnIcon name="usb" />{t.actions.scanUsb}
       </button>
       <button className="btn" disabled={scanning} onClick={() => void runScanCommand("scan_quick", {})}>
@@ -660,9 +689,45 @@ export default function App() {
 
   return (
     <div className="win">
-      <div className="menu">
-        <button>{t.menu.file}</button><button onClick={() => setTab("scan")}>{t.menu.scan}</button>
-        <button>{t.menu.tools}</button><button>{t.menu.help}</button>
+      <div className="menu" onMouseLeave={() => setMenuOpen(null)}>
+        {([
+          ["file", t.menu.file, [
+            [t.menu.scanFolder, () => { setTab("scan"); setTimeout(() => pathInputRef.current?.focus(), 50); }],
+            [t.menu.quarantine, () => setTab("quarantine")],
+            [t.menu.quit, () => void exit(0)],
+          ]],
+          ["scan", t.menu.scan, [
+            [t.menu.scanQuick, () => void runScanCommand("scan_quick", {})],
+            [t.menu.scanUsb, () => void scanFirstUsb()],
+            [t.menu.deepScan, () => { setTab("scan"); void deepScan(); }],
+            [t.menu.updateDb, () => void updateDatabase()],
+          ]],
+          ["tools", t.menu.tools, [
+            [t.menu.trusted, () => setModal("trusted")],
+            [t.menu.exportAudit, () => void exportAudit()],
+            [t.menu.copyLog, () => void copyScanLog()],
+            [t.menu.settings, () => setTab("settings")],
+          ]],
+          ["help", t.menu.help, [
+            [t.menu.betaGuide, () => void openExternal("https://github.com/anggialansori404/JagaPC/blob/main/docs/BETA.md")],
+            [t.menu.about, () => setModal("about")],
+          ]],
+        ] as Array<[typeof menuOpen, string, Array<[string, () => void]>]>).map(([key, label, items]) => (
+          <span className="menuitem" key={key}>
+            <button aria-haspopup="menu" aria-expanded={menuOpen === key}
+              onClick={() => setMenuOpen(menuOpen === key ? null : key)}
+              onMouseEnter={() => { if (menuOpen) setMenuOpen(key); }}
+              onKeyDown={(e) => { if (e.key === "Escape") setMenuOpen(null); }}>
+              {label}</button>
+            {menuOpen === key && (
+              <span className="dropdown" role="menu">
+                {items.map(([text, fn]) => (
+                  <button key={text} role="menuitem"
+                    onClick={() => { setMenuOpen(null); fn(); }}>{text}</button>
+                ))}
+              </span>)}
+          </span>
+        ))}
       </div>
       <div className={`head ${state === "ok" ? "" : state}`}>
         <div className="plate">J<span className="gem" style={{ background: DOT[state] }} /></div>
@@ -816,8 +881,9 @@ export default function App() {
                     : t.protection.missing}
                 </span></div>
             </fieldset>
-            {state === "bad" && report ? (<>{findingsTable}
+            {state === "bad" && report ? (<>
               <div className="actions">
+                <button className="btn primary" onClick={() => setModal("findings")}>{t.modal.viewList}</button>
                 <button className="btn danger" onClick={runClean}><BtnIcon name="broom" />{t.actions.clean}</button>
                 <button className="btn" onClick={() => setTab("quarantine")}><BtnIcon name="lock" />{t.actions.viewQuarantine}</button>
               </div>
@@ -846,7 +912,7 @@ export default function App() {
           <fieldset><legend>{t.scanReal.legend}</legend>
             <div className="chk"><span className="tx"><b>{t.scanReal.pathLabel}</b></span>
               <span className="st"><span className="actions">
-                <input className="pathinput" value={scanPath} placeholder={t.scanReal.pathPlaceholder}
+                <input ref={pathInputRef} className="pathinput" value={scanPath} placeholder={t.scanReal.pathPlaceholder}
                   onChange={(e) => setScanPath(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && scanPath.trim()) void runScanCommand("scan_path", { path: scanPath.trim() }); }} />
                 <button className="btn primary" disabled={scanning || !scanPath.trim()}
@@ -885,7 +951,10 @@ export default function App() {
             {report.findings.length === 0
               ? <div className="alert ok"><div className="ic"><LampIcon state="ok" /></div>
                   <div><b>{t.scanReal.noFindings}</b></div></div>
-              : findingsTable}
+              : <div className="actions">
+                  <button className="btn primary" onClick={() => setModal("findings")}>
+                    {t.modal.viewList} ({report.findings.length})</button>
+                </div>}
             <div className="actions">
               {report.findings.length > 0 && (
                 <button className="btn danger" onClick={runClean}>
@@ -1024,15 +1093,11 @@ export default function App() {
               <span className="tx"><b>{t.settings.lightMode}</b><small>{t.settings.lightModeSub}</small></span></label>
           </fieldset>
           <fieldset><legend>{t.settings.trustLegend}</legend>
-            <div className="chk"><span className="tx"><small>{t.settings.trustSub}</small></span></div>
-            {trusted.length === 0
-              ? <div className="chk"><span className="tx"><small>{t.settings.trustEmpty}</small></span></div>
-              : trusted.map((entry) => (
-                <div className="chk" key={entry.sha256}>
-                  <span className="tx"><b>{entry.name}</b><small>{entry.path}</small></span>
-                  <span className="st"><button className="btn sm"
-                    onClick={() => void revokeTrust(entry)}>{t.settings.trustRevoke}</button></span>
-                </div>))}
+            <div className="chk"><span className="tx">
+              <b>{fmt(t.settings.trustCount, { count: trusted.length })}</b>
+              <small>{t.settings.trustSub}</small></span>
+              <span className="st"><button className="btn" onClick={() => setModal("trusted")}>
+                {t.settings.trustOpen}</button></span></div>
             {trustMsg && <div className="chk"><span className="tx"><small>{trustMsg}</small></span></div>}
           </fieldset>
           <fieldset><legend>{t.settings.about}</legend>
@@ -1043,6 +1108,9 @@ export default function App() {
               <span className="st"><button className="btn" onClick={() => void checkUpdate()}>
                 <BtnIcon name="db" />{t.settings.checkUpdate}</button></span></div>
             {updateMsg && <div className="chk"><span className="tx"><small>{updateMsg}</small></span></div>}
+            <div className="chk"><span className="tx"><b>{t.settings.aboutOpen}</b></span>
+              <span className="st"><button className="btn" onClick={() => setModal("about")}>
+                {t.settings.trustOpen}</button></span></div>
             <div className="chk"><span className="tx"><b>{t.scanReal.copyLog}</b>
               <small>{t.settings.copyLogSub}</small></span>
               <span className="st"><button className="btn" onClick={() => void copyScanLog()}>
@@ -1053,6 +1121,92 @@ export default function App() {
         </>)}
       </div>
 
+      {modal && (
+        <div className="overlay" onClick={() => setModal(null)}>
+          <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <div className="modalhead">
+              <b>{modal === "trusted" ? t.modal.trustedTitle
+                : modal === "findings" ? t.modal.findingsTitle : t.about.title}</b>
+              <button className="btn sm" onClick={() => setModal(null)}>{t.modal.close}</button>
+            </div>
+            <div className="modalbody">
+              {modal === "trusted" && (<>
+                <p className="sub">{t.settings.trustSub}</p>
+                <input className="pathinput" style={{ width: "100%", marginBottom: 10 }}
+                  placeholder={t.modal.search} value={trustSearch}
+                  onChange={(e) => setTrustSearch(e.target.value)} />
+                {revokeAllConfirm && (
+                  <div className="alert warn"><div className="ic"><LampIcon state="warn" /></div>
+                    <div><b>{fmt(t.modal.revokeAllConfirm, { count: trusted.length })}</b>
+                      <div className="actions" style={{ marginTop: 8 }}>
+                        <button className="btn danger" onClick={() => void revokeAllTrust()}>{t.quarantine.confirmYes}</button>
+                        <button className="btn" onClick={() => setRevokeAllConfirm(false)}>{t.quarantine.confirmNo}</button>
+                      </div></div></div>)}
+                {trusted.length === 0
+                  ? <p className="sub">{t.settings.trustEmpty}</p>
+                  : (() => {
+                      const list = trusted.filter((x) => !trustSearch.trim() ||
+                        `${x.name} ${x.path}`.toLowerCase().includes(trustSearch.trim().toLowerCase()));
+                      return list.length === 0
+                        ? <p className="sub">{t.modal.noResults}</p>
+                        : list.map((entry) => (
+                          <div className="chk" key={entry.sha256}>
+                            <span className="tx"><b>{entry.name}</b><small>{entry.path}</small></span>
+                            <span className="st"><button className="btn sm"
+                              onClick={() => void revokeTrust(entry)}>{t.settings.trustRevoke}</button></span>
+                          </div>));
+                    })()}
+                {trustMsg && <p className="note">{trustMsg}</p>}
+              </>)}
+              {modal === "findings" && (<>
+                {report && <p className="sub">{fmt(t.scanReal.summary, {
+                  files: report.scanned_files, danger: report.danger_count,
+                  caution: report.caution_count, known: report.known_publisher_count ?? 0,
+                })}</p>}
+                <input className="pathinput" style={{ width: "100%", marginBottom: 10 }}
+                  placeholder={t.modal.search} value={findingSearch}
+                  onChange={(e) => setFindingSearch(e.target.value)} />
+                {findingsTable || <p className="sub">{t.modal.noResults}</p>}
+                {cleanMsg && <p className="note">{cleanMsg}</p>}
+                {logMsg && <p className="note">{logMsg}</p>}
+              </>)}
+              {modal === "about" && (
+                <div className="aboutbox">
+                  <div className="plate" style={{ width: 64, height: 64, fontSize: 38, margin: "4px auto 10px" }}>
+                    J<span className="gem" style={{ background: "#5EEAD4" }} /></div>
+                  <h1 style={{ textAlign: "center" }}>{t.app.name}</h1>
+                  <p className="sub" style={{ textAlign: "center" }}>{fmt(t.about.version, {
+                    version: appState?.app_version ?? "",
+                    channel: appState?.channel === "debug" ? t.settings.channelDebug : t.settings.channelRelease,
+                  })}</p>
+                  <p className="sub" style={{ textAlign: "center" }}>{t.about.secondLayer}</p>
+                  <div className="chk"><span className="tx"><small>{fmt(t.about.database, {
+                    version: pack?.installed ? `${pack.version ?? ""} · ${pack.total}` : "—" })}</small></span></div>
+                  <div className="chk"><span className="tx"><small>{appState?.engine.state === "ready"
+                    ? fmt(t.about.engine, { version: appState.engine.version ?? "" })
+                    : t.about.engineMissing}</small></span></div>
+                  <p className="sub" style={{ textAlign: "center", marginTop: 12 }}>{t.about.copyright}</p>
+                  <div className="actions" style={{ justifyContent: "center" }}>
+                    <button className="btn" onClick={() => void openExternal("https://github.com/anggialansori404/JagaPC")}>
+                      {t.about.repo}</button>
+                  </div>
+                </div>)}
+            </div>
+            <div className="modalfoot">
+              {modal === "trusted" && trusted.length > 0 && (
+                <button className="btn danger" onClick={() => setRevokeAllConfirm(true)}>
+                  {t.modal.revokeAll} ({trusted.length})</button>)}
+              {modal === "findings" && report && report.findings.length > 0 && (<>
+                <button className="btn danger" onClick={runClean}>
+                  <BtnIcon name="broom" />{t.scanReal.cleanRestore}</button>
+                <button className="btn" onClick={() => void copyScanLog()}>{t.scanReal.copyLog}</button>
+              </>)}
+              <span style={{ flex: 1 }} />
+              <button className="btn primary" onClick={() => setModal(null)}>{t.modal.close}</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="statusbar">
         <div><span className="dot" style={{ background: DOT[state] }} />{s.status}</div>
         <div>{databaseStatus}</div>

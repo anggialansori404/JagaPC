@@ -8,7 +8,20 @@
     "file": "File",
     "scan": "Scan",
     "tools": "Tools",
-    "help": "Bantuan"
+    "help": "Bantuan",
+    "scanFolder": "Scan Folder…",
+    "quarantine": "Karantina",
+    "quit": "Keluar",
+    "scanQuick": "Scan Cepat",
+    "scanUsb": "Scan Flashdisk",
+    "deepScan": "Scan Lengkap",
+    "updateDb": "Update Database",
+    "trusted": "File yang Dipercaya",
+    "exportAudit": "Ekspor Catatan",
+    "copyLog": "Salin Log Scan",
+    "settings": "Pengaturan",
+    "betaGuide": "Panduan Beta",
+    "about": "Tentang JagaPC"
   },
   "tabs": {
     "home": "Beranda",
@@ -185,7 +198,10 @@
     "trustEmpty": "Belum ada file yang dipercaya.",
     "trustRevoke": "Cabut",
     "trustRevoked": "Kepercayaan {name} dicabut.",
-    "copyLogSub": "Laporan teks hasil scan terakhir untuk ditempel ke chat saat debug."
+    "copyLogSub": "Laporan teks hasil scan terakhir untuk ditempel ke chat saat debug.",
+    "trustOpen": "Buka",
+    "trustCount": "File yang Dipercaya ({count})",
+    "aboutOpen": "Tentang JagaPC"
   },
   "statusbar": {
     "database": "Database: bawaan · paket tanda tangan menyusul",
@@ -351,5 +367,25 @@
     "title": "Selamat datang di JagaPC",
     "body": "JagaPC adalah antivirus lapisan kedua: flashdisk dan file unduhan diperiksa sebelum sempat jalan, sementara Windows Defender tetap antivirus utama. JagaPC berjaga di tray dan jalan otomatis saat Windows nyala — bisa diubah di Pengaturan.",
     "start": "Mulai Berjaga"
+  },
+  "modal": {
+    "close": "Tutup",
+    "search": "Cari…",
+    "trustedTitle": "File yang Dipercaya",
+    "findingsTitle": "Daftar Deteksi",
+    "viewList": "Lihat Daftar",
+    "revokeAll": "Cabut Semua",
+    "revokeAllConfirm": "Cabut kepercayaan {count} file? File itu akan diperiksa lagi pada scan berikutnya.",
+    "noResults": "Tidak ada yang cocok dengan pencarian."
+  },
+  "about": {
+    "title": "Tentang JagaPC",
+    "version": "Versi {version} · kanal {channel}",
+    "database": "Database virus: {version}",
+    "engine": "Mesin ClamAV: {version}",
+    "engineMissing": "Mesin ClamAV: belum terpasang",
+    "secondLayer": "Antivirus lapisan kedua untuk USB dan unduhan. Windows Defender tetap antivirus utama.",
+    "copyright": "© 2026 Anggi Al Ansori · JagaPC",
+    "repo": "Repositori GitHub"
   }
 }

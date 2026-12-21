@@ -1395,6 +1395,31 @@ fn show_main(app: &AppHandle) {
     }
 }
 
+
+/// Open an allowlisted external URL in the system browser.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://github.com/anggialansori404/JagaPC") {
+        return Err("url not allowed".into());
+    }
+    #[cfg(windows)]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(&url).spawn().map_err(|e| e.to_string())?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open").arg(&url).spawn().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_state = Arc::new(AppState::new());
@@ -1427,7 +1452,8 @@ pub fn run() {
             deep_scan,
             dismiss_download_alert,
             check_app_update,
-            install_app_update
+            install_app_update,
+            open_url
         ])
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app);

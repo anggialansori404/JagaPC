@@ -8,7 +8,20 @@
     "file": "File",
     "scan": "Scan",
     "tools": "Tools",
-    "help": "Help"
+    "help": "Help",
+    "scanFolder": "Scan Folder…",
+    "quarantine": "Quarantine",
+    "quit": "Quit",
+    "scanQuick": "Quick Scan",
+    "scanUsb": "Scan Flash Drive",
+    "deepScan": "Full Scan",
+    "updateDb": "Update Database",
+    "trusted": "Trusted Files",
+    "exportAudit": "Export Log",
+    "copyLog": "Copy Scan Log",
+    "settings": "Settings",
+    "betaGuide": "Beta Guide",
+    "about": "About JagaPC"
   },
   "tabs": {
     "home": "Home",
@@ -185,7 +198,10 @@
     "trustEmpty": "No trusted files yet.",
     "trustRevoke": "Revoke",
     "trustRevoked": "Trust for {name} revoked.",
-    "copyLogSub": "Plain-text report of the last scan to paste into chat for debugging."
+    "copyLogSub": "Plain-text report of the last scan to paste into chat for debugging.",
+    "trustOpen": "Open",
+    "trustCount": "Trusted Files ({count})",
+    "aboutOpen": "About JagaPC"
   },
   "statusbar": {
     "database": "Database: built-in · signature pack coming",
@@ -351,5 +367,25 @@
     "title": "Welcome to JagaPC",
     "body": "JagaPC is a second-layer antivirus: flash drives and downloads are checked before they can run, while Windows Defender stays your main antivirus. JagaPC guards from the tray and starts with Windows — changeable in Settings.",
     "start": "Start Guarding"
+  },
+  "modal": {
+    "close": "Close",
+    "search": "Search…",
+    "trustedTitle": "Trusted Files",
+    "findingsTitle": "Detection List",
+    "viewList": "View List",
+    "revokeAll": "Revoke All",
+    "revokeAllConfirm": "Revoke trust for {count} files? They will be checked again on the next scan.",
+    "noResults": "Nothing matches the search."
+  },
+  "about": {
+    "title": "About JagaPC",
+    "version": "Version {version} · {channel} channel",
+    "database": "Virus database: {version}",
+    "engine": "ClamAV engine: {version}",
+    "engineMissing": "ClamAV engine: not installed",
+    "secondLayer": "Second-layer antivirus for USB and downloads. Windows Defender stays the primary antivirus.",
+    "copyright": "© 2026 Anggi Al Ansori · JagaPC",
+    "repo": "GitHub Repository"
   }
 }
