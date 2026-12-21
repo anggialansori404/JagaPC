@@ -1,5 +1,5 @@
 {
-  "comment": "JagaPC own signatures (Indonesian-threat hashes). Hash values only; names are for maintainers. Merged into the signature pack by scripts/build_sigpack.py. Beta: signed pack + signed debug OTA since 21 Dec 2026.",
+  "comment": "JagaPC own signatures (Indonesian-threat hashes). Hash values only; names are for maintainers. Merged into the signature pack by scripts/build_sigpack.py. Beta: signed pack + signed debug OTA since 21 Dec 2026. MalwareBazaar Auth-Key configured 21 Dec 2026.",
   "signatures": [
     {
       "name": "EICAR-Test-File",
