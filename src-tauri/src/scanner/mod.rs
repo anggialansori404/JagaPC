@@ -111,6 +111,9 @@ pub struct ScanReport {
     /// Unknown runnables recognized by a valid Authenticode publisher
     /// signature — counted in the summary, never caution rows.
     pub known_publisher_count: u64,
+    /// Files that vanished mid-scan (e.g. quarantined by Defender)
+    /// — skipped, never abort the job.
+    pub vanished: u64,
 }
 
 /// Authenticode publisher verdict for a Windows-runnable file.
@@ -939,6 +942,7 @@ pub fn scan_paths_with_publisher(
                 merged.skipped += r.skipped;
                 merged.cancelled |= r.cancelled;
                 merged.known_publisher_count += r.known_publisher_count;
+                merged.vanished += r.vanished;
                 merged.findings.extend(r.findings);
             }
             Err(_) => merged.skipped += 1,

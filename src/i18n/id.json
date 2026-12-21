@@ -291,7 +291,8 @@
     "dupGroupSub": "File yang sama beberapa kali (salinan/versi lama).",
     "deepLoading": "Memuat database virus ke memori — bagian paling lama, biasanya di bawah semenit… ({elapsed})",
     "deepDatabase": "Database virus belum ada — mengunduh otomatis (freshclam)… ({elapsed})",
-    "deepReady": "Mesin siap — Scan Lengkap langsung jalan."
+    "deepReady": "Mesin siap — Scan Lengkap langsung jalan.",
+    "vanishedNote": "{n} file hilang saat scan (mungkin dikarantina Defender) — dilewati, scan tetap selesai."
   },
   "reason": {
     "hashKnownBad": "Sidik jari file cocok dengan virus yang dikenal",

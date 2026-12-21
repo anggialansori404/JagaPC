@@ -447,6 +447,37 @@ pub fn parse_clamd_reply(text: &str) -> Vec<ClamdHit> {
     hits
 }
 
+/// Deep-scan result: hits plus per-file trouble that must never
+/// abort the job — a file Defender quarantined mid-scan shows up
+/// as a clamd ERROR line, counted as vanished/skipped.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct DeepScanOutcome {
+    pub hits: Vec<ClamdHit>,
+    pub scanned: u64,
+    pub vanished: Vec<String>,
+}
+
+/// Parse a full clamd reply (pure, unit-tested): FOUND -> hit,
+/// OK -> scanned, ERROR -> vanished (path kept for the log).
+pub fn parse_clamd_outcome(text: &str) -> DeepScanOutcome {
+    let mut out = DeepScanOutcome::default();
+    for line in text.lines() {
+        let line = line.trim().trim_end_matches('\0').trim();
+        if line.is_empty() { continue; }
+        if line.ends_with(" FOUND") {
+            out.scanned += 1;
+            out.hits.extend(parse_clamd_reply(line));
+        } else if line.ends_with(": OK") {
+            out.scanned += 1;
+        } else if line.ends_with(" ERROR") {
+            let path = line.strip_suffix(" ERROR").unwrap_or(line);
+            let path = path.rsplit_once(": ").map(|(p, _)| p).unwrap_or(path);
+            out.vanished.push(path.to_string());
+        }
+    }
+    out
+}
+
 fn clamd_command(command: &str) -> io::Result<String> {
     let mut stream = TcpStream::connect(("127.0.0.1", CLAMD_PORT))?;
     stream.set_read_timeout(Some(Duration::from_secs(600)))?;
@@ -630,7 +661,17 @@ fn ensure_daemon(
         .stdin(Stdio::null())
         .stdout(stdout_log)
         .stderr(stderr_log)
-        .spawn()?;
+        .spawn()
+        .map_err(|e| {
+            if e.kind() == io::ErrorKind::NotFound {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "file mesin ClamAV hilang (mungkin dikarantina Defender) — pasang ulang mesin di Pengaturan",
+                )
+            } else {
+                e
+            }
+        })?;
     *daemon.child.lock().unwrap() = Some(child);
     progress("loading");
     // Database load takes a while (~1.2 GB); wait up to 3 minutes.
@@ -683,18 +724,24 @@ pub fn deep_scan(
     daemon: &Daemon,
     target: &Path,
     progress: &mut dyn FnMut(&str),
-) -> io::Result<Vec<ClamdHit>> {
+) -> io::Result<DeepScanOutcome> {
+    // Target already gone (Defender beat us to it): finish with a
+    // vanished note instead of an os error 2 dead-end.
+    if !target.exists() {
+        return Ok(DeepScanOutcome {
+            hits: Vec::new(),
+            scanned: 0,
+            vanished: vec![target.to_string_lossy().into_owned()],
+        });
+    }
     ensure_daemon(data_dir, daemon, true, progress)?;
     progress("scanning");
     let verb = if target.is_dir() { "CONTSCAN" } else { "SCAN" };
     let reply = clamd_command(&format!("{verb} {}", target.to_string_lossy()))?;
     daemon.touch();
-    if reply.contains("ERROR") && parse_clamd_reply(&reply).is_empty() {
-        return Err(io::Error::other(
-            reply.trim().trim_end_matches('\0').trim().to_string(),
-        ));
-    }
-    Ok(parse_clamd_reply(&reply))
+    // Per-file ERROR lines (vanished / access denied mid-scan) are
+    // collected as skipped — they never abort the whole job.
+    Ok(parse_clamd_outcome(&reply))
 }
 
 #[cfg(test)]
@@ -730,6 +777,26 @@ mod tests {
         assert_eq!(hits[0].signature, "Win.Trojan.Agent-123");
         assert_eq!(hits[1].signature, "Doc.Dropper.Agent-9");
         assert!(parse_clamd_reply("E:\\a.txt: OK\n").is_empty());
+    }
+
+    #[test]
+    fn outcome_vanished_never_aborts() {
+        // Defender quarantined one file mid-CONTSCAN: ERROR line,
+        // no hits — outcome still finishes with counts.
+        let reply = "D:\\Software\\Utility\\a.exe: OK\n\
+                     D:\\Software\\Utility\\Jasi2169 NFO Viewer.exe: Can't access file ERROR\n\
+                     D:\\Software\\Utility\\b.dll: OK\n";
+        let out = parse_clamd_outcome(reply);
+        assert_eq!(out.scanned, 2);
+        assert!(out.hits.is_empty());
+        assert_eq!(out.vanished.len(), 1);
+        assert!(out.vanished[0].ends_with("Jasi2169 NFO Viewer.exe"));
+        // Hits survive alongside vanished files.
+        let reply2 = "E:\\x.exe: Win.Trojan.Agent-1 FOUND\nE:\\y.exe: No such file or directory ERROR\n";
+        let out2 = parse_clamd_outcome(reply2);
+        assert_eq!(out2.hits.len(), 1);
+        assert_eq!(out2.vanished.len(), 1);
+        assert_eq!(out2.scanned, 1);
     }
 
     #[test]

@@ -1002,14 +1002,15 @@ async fn deep_scan(
     .await
     .map_err(|e| e.to_string())?;
     state.scanning.store(false, Ordering::Relaxed);
-    let hits = match hits {
+    let outcome = match hits {
         Ok(h) => h,
         Err(e) => {
             emit_state(&app);
             return Err(e.to_string());
         }
     };
-    let findings: Vec<Finding> = hits
+    let findings: Vec<Finding> = outcome
+        .hits
         .iter()
         .map(|hit| {
             let p = PathBuf::from(&hit.path);
@@ -1052,9 +1053,10 @@ async fn deep_scan(
     let report = ScanReport {
         root: path.clone(),
         cancelled: false,
-        scanned_files: 0,
+        scanned_files: outcome.scanned,
         scanned_dirs: 0,
-        skipped: 0,
+        skipped: outcome.vanished.len() as u64,
+        vanished: outcome.vanished.len() as u64,
         danger_count: findings.len() as u64,
         caution_count: 0,
         known_publisher_count: 0,
@@ -1073,7 +1075,7 @@ async fn deep_scan(
             root: path.clone(),
             kind: "deep".into(),
             finished_at_unix: now_unix(),
-            scanned_files: 0,
+            scanned_files: report.scanned_files,
             danger_count: report.danger_count,
             caution_count: 0,
             findings_count: report.findings.len() as u64,
@@ -1083,7 +1085,7 @@ async fn deep_scan(
     }
     state.audit_log(
         "deep_scan_finished",
-        serde_json::json!({"root": path, "danger": report.danger_count}),
+        serde_json::json!({"root": path, "danger": report.danger_count, "vanished": report.vanished}),
     );
     state.save();
     emit_state(&app);
@@ -1137,8 +1139,8 @@ fn check_download(app: &AppHandle, state: &Arc<AppState>, path: &Path, mode: Dow
     };
     if engine_on && !light && state.engine_status().state == "ready" {
         if let Some(dir) = state.data_path() {
-            if let Ok(hits) = engine::deep_scan(&dir, &state.daemon, path, &mut |_| {}) {
-                for hit in hits {
+            if let Ok(outcome) = engine::deep_scan(&dir, &state.daemon, path, &mut |_| {}) {
+                for hit in outcome.hits {
                     findings.push(Finding {
                         id: format!(
                             "{:x}",
