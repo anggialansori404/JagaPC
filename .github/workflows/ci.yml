@@ -65,6 +65,8 @@ jobs:
       TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -82,6 +84,11 @@ jobs:
           "DEBUG_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
           python scripts/stamp_version.py $version
           Write-Host "debug version: $version"
+      - name: Generate bundled changelog (per-build section on top)
+        shell: pwsh
+        run: |
+          python scripts/gen_changelog.py --version $env:DEBUG_VERSION --commit "${{ github.sha }}" --prev-sha "${{ github.event.before }}"
+          Get-Content src/changelog.generated.md -TotalCount 16
       - name: Updater signing key (secret, else ephemeral dev key)
         shell: pwsh
         run: |
@@ -106,7 +113,7 @@ jobs:
           $asset = "JagaPC_${env:DEBUG_VERSION}-${commit}_x64-setup.exe"
           Copy-Item $installer.FullName "dist-installer/$asset"
           Copy-Item $sig "dist-installer/$asset.sig"
-          python scripts/make_latest_json.py --version $env:DEBUG_VERSION --commit $commit --sig-file $sig --url "https://github.com/${{ github.repository }}/releases/download/debug/$asset" --notes-from-changelog CHANGELOG.md --out dist-installer/latest.json
+          python scripts/make_latest_json.py --version $env:DEBUG_VERSION --commit $commit --sig-file $sig --url "https://github.com/${{ github.repository }}/releases/download/debug/$asset" --notes-from-changelog src/changelog.generated.md --out dist-installer/latest.json
           Get-ChildItem dist-installer | ForEach-Object { "$($_.Name)  $($_.Length) bytes" }
       - uses: actions/upload-artifact@v4
         with:

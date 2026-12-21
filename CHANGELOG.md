@@ -2,7 +2,10 @@
 
 Semua perubahan penting JagaPC dicatat di sini, yang terbaru di atas.
 Versi dasar naik hanya pada tonggak penting; build debug dibedakan
-dengan nomor run, misalnya 0.6.2-debug.26.
+dengan nomor run, misalnya 0.6.2-debug.26. Di dalam aplikasi, build
+debug otomatis menambahkan bagian teratas berisi versi, commit, dan
+daftar perubahan build tersebut (dihasilkan CI dari riwayat commit);
+file ini sendiri tetap catatan tonggak yang dikurasi manual.
 
 ## [0.6.2] - 2026-12-21
 

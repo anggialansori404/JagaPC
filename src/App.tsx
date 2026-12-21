@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { exit } from "@tauri-apps/plugin-process";
 import { LanguagePref, loadPref, messages, resolveLocale, savePref } from "./i18n";
 import { BtnIcon, LampIcon } from "./icons";
-import changelogMd from "../CHANGELOG.md?raw";
+import changelogMd from "./changelog.generated.md?raw";
 
 type Tab = "home" | "scan" | "quarantine" | "settings";
 type StateKey = "ok" | "bad" | "warn" | "scan";
