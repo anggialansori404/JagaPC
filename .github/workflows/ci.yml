@@ -102,9 +102,9 @@ jobs:
           $sig = "$($installer.FullName).sig"
           if (-not (Test-Path $sig)) { throw "updater signature not found: $sig" }
           New-Item -ItemType Directory -Force dist-installer | Out-Null
-          Copy-Item $installer.FullName "dist-installer/JagaPC_debug_x64-setup.exe"
-          Copy-Item $sig "dist-installer/JagaPC_debug_x64-setup.exe.sig"
-          python scripts/make_latest_json.py --version $env:DEBUG_VERSION --sig-file $sig --url "https://github.com/${{ github.repository }}/releases/download/debug/JagaPC_debug_x64-setup.exe" --notes-from-changelog CHANGELOG.md --out dist-installer/latest.json
+          Copy-Item $installer.FullName "dist-installer/JagaPC_${env:DEBUG_VERSION}_x64-setup.exe"
+          Copy-Item $sig "dist-installer/JagaPC_${env:DEBUG_VERSION}_x64-setup.exe.sig"
+          python scripts/make_latest_json.py --version $env:DEBUG_VERSION --sig-file $sig --url "https://github.com/${{ github.repository }}/releases/download/debug/JagaPC_${env:DEBUG_VERSION}_x64-setup.exe" --notes-from-changelog CHANGELOG.md --out dist-installer/latest.json
           Get-ChildItem dist-installer | ForEach-Object { "$($_.Name)  $($_.Length) bytes" }
       - uses: actions/upload-artifact@v4
         with:
@@ -123,6 +123,6 @@ jobs:
             Debug builds update only from this channel; release builds never see it.
             ${{ env.EPHEMERAL_SIGNING == '1' && 'WARNING: signed with an ephemeral dev key because TAURI_SIGNING_PRIVATE_KEY secret is not set yet; in-app OTA verification will fail until the secret is added.' || 'Signed with the JagaPC updater key.' }}
           files: |
-            dist-installer/JagaPC_debug_x64-setup.exe
-            dist-installer/JagaPC_debug_x64-setup.exe.sig
+            dist-installer/*.exe
+            dist-installer/*.exe.sig
             dist-installer/latest.json

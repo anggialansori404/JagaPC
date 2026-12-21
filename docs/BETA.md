@@ -18,7 +18,7 @@ bentrok.
 ## Cara install
 
 1. Unduh installer dari kanal debug:
-   **[JagaPC_debug_x64-setup.exe](https://github.com/anggialansori404/JagaPC/releases/download/debug/JagaPC_debug_x64-setup.exe)**
+   **[JagaPC_<versi>_x64-setup.exe](https://github.com/anggialansori404/JagaPC/releases/tag/debug)**
 2. Jalankan installernya. Tidak perlu admin — JagaPC terpasang di
    akun Windows kamu saja (`%LOCALAPPDATA%\JagaPC`).
 3. Kalau Windows menampilkan peringatan SmartScreen ("Windows

@@ -63,8 +63,8 @@ diuji, cara lapor bug, batasan, privasi.
 **Catatan perubahan: [CHANGELOG.md](CHANGELOG.md)** — juga bisa
 dibuka di dalam aplikasi lewat menu Bantuan → Catatan Perubahan.
 
-Unduh `JagaPC_debug_x64-setup.exe` dari
-[prerelease `debug`](https://github.com/anggialansori404/JagaPC/releases/download/debug/JagaPC_debug_x64-setup.exe)
+Unduh `JagaPC_<versi>_x64-setup.exe` dari
+[prerelease `debug`](https://github.com/anggialansori404/JagaPC/releases/tag/debug)
 (install per-user, tanpa admin; SmartScreen mungkin memperingatkan
 karena belum ada sertifikat code-signing — *More info → Run anyway*).
 Belum ada rilis versi resmi; build debug memperbarui dirinya hanya
