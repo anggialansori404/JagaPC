@@ -114,6 +114,8 @@ pub struct ScanReport {
     /// Files that vanished mid-scan (e.g. quarantined by Defender)
     /// — skipped, never abort the job.
     pub vanished: u64,
+    /// Unchanged clean files served from scan cache.
+    pub cached_files: u64,
 }
 
 /// Authenticode publisher verdict for a Windows-runnable file.
@@ -168,6 +170,19 @@ impl FileHashes {
 
 /// Hash lookup abstraction — builtin set (EICAR + own signatures) and
 /// the downloaded ClamAV-derived pack both implement this.
+/// Clean-file cache: unchanged files skip content checks.
+/// Implementations must only ever record finding-free files.
+pub trait CleanCache: Send + Sync {
+    fn clean_sha(&self, path: &Path, size: u64, mtime: Option<i64>) -> Option<String>;
+    fn record_clean(&self, path: &Path, size: u64, mtime: Option<i64>, sha256: &str);
+}
+
+pub struct NoCache;
+impl CleanCache for NoCache {
+    fn clean_sha(&self, _p: &Path, _s: u64, _m: Option<i64>) -> Option<String> { None }
+    fn record_clean(&self, _p: &Path, _s: u64, _m: Option<i64>, _sha: &str) {}
+}
+
 pub trait HashLookup {
     /// Returns a display name when any digest is known-bad.
     fn lookup(&self, hashes: &FileHashes) -> Option<String>;
@@ -528,7 +543,9 @@ fn evaluate_dir(
     is_scan_root: bool,
     hashes: &dyn HashLookup,
     publisher: &dyn PublisherCheck,
+    cache: &dyn CleanCache,
     known_publisher: &mut u64,
+    cached_files: &mut u64,
     out: &mut Vec<Finding>,
 ) {
     // Sibling index for shortcut-worm mirroring.
@@ -576,8 +593,13 @@ fn evaluate_dir(
                 || ext == "xlsm"
                 || ext == "docm"
                 || (e.size <= 4096 && lower.contains("eicar")));
+        let mut from_cache = false;
         if hashable {
-            if let Ok(digests) = hash_file(&e.path) {
+            if let Some(cached_sha) = cache.clean_sha(&e.path, e.size, e.modified_unix) {
+                sha = Some(cached_sha);
+                from_cache = true;
+                *cached_files += 1;
+            } else if let Ok(digests) = hash_file(&e.path) {
                 sha = Some(digests.sha256_hex());
                 if let Some(name) = hashes.lookup(&digests) {
                     let mut f = make_finding(
@@ -780,7 +802,7 @@ fn evaluate_dir(
             // YARA pattern layer: catches variants whose hash
             // changed. Danger always flags; caution is suppressed
             // for valid-publisher programs (debuggers etc.).
-            if !flagged
+            if !flagged && !from_cache
                 && e.size <= crate::yara_scan::YARA_MAX_BYTES
                 && (EXEC_EXTS.contains(&ext.as_str())
                     || SCRIPT_EXTS.contains(&ext.as_str())
@@ -830,7 +852,7 @@ fn evaluate_dir(
             // Archives/images/APKs never get this row (see
             // UNKNOWN_CAUTION_EXTS) — hash pack + engine still check
             // them, but they cannot run on Windows by double-click.
-            if !flagged && UNKNOWN_CAUTION_EXTS.contains(&ext.as_str()) {
+            if !flagged && !from_cache && UNKNOWN_CAUTION_EXTS.contains(&ext.as_str()) {
                 match publisher.check(&e.path, sha.as_deref()) {
                     // Recognized publisher (valid Authenticode): no
                     // caution row, just counted in the summary.
@@ -846,6 +868,7 @@ fn evaluate_dir(
                         );
                         f.detail = publisher;
                         out.push(f);
+                        flagged = true; // caution: never cache as clean
                     }
                     PublisherVerdict::Unsigned => {
                         out.push(make_finding(
@@ -860,7 +883,15 @@ fn evaluate_dir(
                             Action::Review,
                             sha.clone(),
                         ));
+                        flagged = true; // caution: never cache as clean
                     }
+                }
+            }
+            // Record finding-free hashed files for the next rescan.
+            // Danger/caution (flagged) are never cached as clean.
+            if !flagged && !from_cache {
+                if let Some(sha) = &sha {
+                    cache.record_clean(&e.path, e.size, e.modified_unix, sha);
                 }
             }
         }
@@ -906,7 +937,8 @@ pub fn scan_single_file_with_publisher(
     let root = path.parent().unwrap_or(path);
     let mut findings = Vec::new();
     let mut known_publisher = 0;
-    evaluate_dir(std::slice::from_ref(&entry), root, false, hashes, publisher, &mut known_publisher, &mut findings);
+    let mut cached = 0;
+    evaluate_dir(std::slice::from_ref(&entry), root, false, hashes, publisher, &NoCache, &mut known_publisher, &mut cached, &mut findings);
     let already_hash_flagged = findings.iter().any(|f| f.rule_id == "hash_known_bad");
     if !already_hash_flagged && entry.size <= HASH_MAX_BYTES {
         if let Ok(digests) = hash_file(path) {
@@ -961,6 +993,17 @@ pub fn scan_paths_with_publisher(
     progress: &mut dyn FnMut(Progress),
     cancel: &std::sync::atomic::AtomicBool,
 ) -> ScanReport {
+    scan_paths_with_cache(roots, hashes, publisher, &NoCache, progress, cancel)
+}
+
+pub fn scan_paths_with_cache(
+    roots: &[PathBuf],
+    hashes: &dyn HashLookup,
+    publisher: &dyn PublisherCheck,
+    cache: &dyn CleanCache,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &std::sync::atomic::AtomicBool,
+) -> ScanReport {
     use std::sync::atomic::Ordering;
     let mut merged = ScanReport {
         root: roots
@@ -984,7 +1027,7 @@ pub fn scan_paths_with_publisher(
                 current_path: p.current_path,
             });
         };
-        match scan_path_cancellable_with_publisher(root, hashes, publisher, &mut offset_progress, cancel) {
+        match scan_path_cancellable_with_cache(root, hashes, publisher, cache, &mut offset_progress, cancel) {
             Ok(r) => {
                 merged.scanned_files += r.scanned_files;
                 merged.scanned_dirs += r.scanned_dirs;
@@ -992,6 +1035,7 @@ pub fn scan_paths_with_publisher(
                 merged.cancelled |= r.cancelled;
                 merged.known_publisher_count += r.known_publisher_count;
                 merged.vanished += r.vanished;
+                merged.cached_files += r.cached_files;
                 merged.findings.extend(r.findings);
             }
             Err(_) => merged.skipped += 1,
@@ -1020,6 +1064,17 @@ pub fn scan_path_cancellable_with_publisher(
     progress: &mut dyn FnMut(Progress),
     cancel: &std::sync::atomic::AtomicBool,
 ) -> io::Result<ScanReport> {
+    scan_path_cancellable_with_cache(root, hashes, publisher, &NoCache, progress, cancel)
+}
+
+pub fn scan_path_cancellable_with_cache(
+    root: &Path,
+    hashes: &dyn HashLookup,
+    publisher: &dyn PublisherCheck,
+    cache: &dyn CleanCache,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &std::sync::atomic::AtomicBool,
+) -> io::Result<ScanReport> {
     use std::sync::atomic::Ordering;
     lower_thread_priority();
     let meta = fs::symlink_metadata(root)?;
@@ -1041,7 +1096,7 @@ pub fn scan_path_cancellable_with_publisher(
             modified_unix: modified_unix_of(&meta),
         };
         report.scanned_files = 1;
-        evaluate_dir(&[entry], root, true, hashes, publisher, &mut report.known_publisher_count, &mut report.findings);
+        evaluate_dir(&[entry], root, true, hashes, publisher, cache, &mut report.known_publisher_count, &mut report.cached_files, &mut report.findings);
         finish(&mut report);
         return Ok(report);
     }
@@ -1093,7 +1148,7 @@ pub fn scan_path_cancellable_with_publisher(
                 modified_unix: modified_unix_of(&md),
             });
         }
-        evaluate_dir(&entries, root, is_root, hashes, publisher, &mut report.known_publisher_count, &mut report.findings);
+        evaluate_dir(&entries, root, is_root, hashes, publisher, cache, &mut report.known_publisher_count, &mut report.cached_files, &mut report.findings);
         // Yield briefly every ~256 files so a big drive scan never
         // starves Explorer on low-end PCs (below-normal thread
         // priority above does most of the work on Windows).

@@ -10,6 +10,7 @@ mod publisher;
 #[allow(dead_code)]
 mod quarantine;
 #[allow(dead_code)]
+mod scan_cache;
 mod scanner;
 mod sigpack;
 mod state;
@@ -393,13 +394,33 @@ fn run_scan(
         pack: pack_guard.as_ref(),
     };
     let publisher = state.publisher_check();
-    let mut report = scanner::scan_paths_with_publisher(
-        &roots,
-        &combined,
-        &publisher,
-        &mut progress,
-        &state.cancel,
-    );
+    let pack_version = state
+        .pack_info()
+        .version
+        .unwrap_or_else(|| "builtin".to_string());
+    let cache = state
+        .data_path()
+        .map(|dir| scan_cache::ScanCache::open(&dir, &pack_version));
+    let mut report = match &cache {
+        Some(cache) => scanner::scan_paths_with_cache(
+            &roots,
+            &combined,
+            &publisher,
+            cache,
+            &mut progress,
+            &state.cancel,
+        ),
+        None => scanner::scan_paths_with_publisher(
+            &roots,
+            &combined,
+            &publisher,
+            &mut progress,
+            &state.cancel,
+        ),
+    };
+    if let Some(cache) = &cache {
+        cache.save();
+    }
     drop(pack_guard);
     // User-trusted files (by SHA-256) never appear as findings.
     scanner::apply_trust(&mut report, &state.trusted_hashes());
@@ -437,6 +458,7 @@ fn run_scan(
             "danger": report.danger_count,
             "caution": report.caution_count,
             "known_publisher": report.known_publisher_count,
+            "cached_files": report.cached_files,
             "cancelled": report.cancelled,
         }),
     );
@@ -1058,6 +1080,7 @@ async fn deep_scan(
         scanned_dirs: 0,
         skipped: outcome.vanished.len() as u64,
         vanished: outcome.vanished.len() as u64,
+        cached_files: 0,
         danger_count: findings.len() as u64,
         caution_count: 0,
         known_publisher_count: 0,

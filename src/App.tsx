@@ -33,7 +33,7 @@ interface EngineStatus {
 interface ScanReport {
   root: string; cancelled: boolean; scanned_files: number; scanned_dirs: number;
   skipped: number; findings: Finding[]; danger_count: number; caution_count: number;
-  known_publisher_count: number; vanished?: number;
+  known_publisher_count: number; vanished?: number; cached_files?: number;
 }
 interface CleanReport { dry_run: boolean; unhidden: number; quarantined: number; skipped: number; changes: unknown[] }
 interface QuarantineItem { id: string; original_path: string; name: string; size: number; sha256: string; verdict: string; rule_id: string; reason_code: string; quarantined_at_unix: number; source_scan: string; vault_file: string }
@@ -995,6 +995,7 @@ export default function App() {
           {report && !scanning && (<>
             {report.cancelled && <p className="sub">{t.scanReal.cancelled}</p>}
             {(report.vanished ?? 0) > 0 && <p className="sub">{fmt(t.scanReal.vanishedNote, { n: report.vanished ?? 0 })}</p>}
+            {(report.cached_files ?? 0) > 0 && <p className="sub">{fmt(t.scanReal.cachedNote, { n: report.cached_files ?? 0 })}</p>}
             <p className="sub">{fmt(t.scanReal.summary, {
               files: report.scanned_files, danger: report.danger_count, caution: report.caution_count,
               known: report.known_publisher_count ?? 0,

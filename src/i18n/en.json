@@ -292,7 +292,8 @@
     "deepLoading": "Loading the virus database into memory — the slow part, usually under a minute… ({elapsed})",
     "deepDatabase": "Virus database missing — downloading it automatically (freshclam)… ({elapsed})",
     "deepReady": "Engine ready — Deep Scan will start instantly.",
-    "vanishedNote": "{n} file(s) vanished during the scan (possibly quarantined by Defender) — skipped, scan finished anyway."
+    "vanishedNote": "{n} file(s) vanished during the scan (possibly quarantined by Defender) — skipped, scan finished anyway.",
+    "cachedNote": "{n} unchanged file(s) skipped from scan cache."
   },
   "reason": {
     "hashKnownBad": "File fingerprint matches a known virus",
