@@ -269,9 +269,10 @@ User never installs ClamAV manually. In Pengaturan: "Mesin scan lengkap
   descriptions. Autostart default ON (HKCU Run key, no admin) with
   Pengaturan toggle "Jalan saat Windows nyala". First-run welcome
   (upgraders with a prior scan skip it).
-- Secrets Sir must add: `SIGPACK_SIGNING_KEY` (Phase 4, still pending)
-  and `TAURI_SIGNING_PRIVATE_KEY` (Phase 5; password secret only if a
-  password is ever set — current key has none).
+- Secrets: `SIGPACK_SIGNING_KEY` and `TAURI_SIGNING_PRIVATE_KEY`
+  **added by Sir via browser 21 Dec 2026** — packs and OTA now sign
+  with the real keys (no password secret; current updater key has
+  none).
 
 ## Phase 6 — hardening + Sir's Windows-test fixes (v0.6.1 debug, 21 Dec 2026)
 - Double title bar removed: the mockup's fake title bar row is gone;
@@ -301,8 +302,9 @@ User never installs ClamAV manually. In Pengaturan: "Mesin scan lengkap
   Accept-Ranges, ≥8 MB), per-chunk resume, single-stream resumable
   fallback, speed + ETA in progress copy. Verification unchanged.
 - Beta: debug channel only, no versioned release until Sir says so.
-  Still owed: 5–10 beta users, low-end PC perf measurement, signing
-  secrets (SIGPACK_SIGNING_KEY, TAURI_SIGNING_PRIVATE_KEY).
+  Signing secrets added 21 Dec 2026; beta guide `docs/BETA.md`
+  (plain Indonesian) written and linked from README. Still owed:
+  5–10 beta users, low-end PC perf measurement.
 
 ## Quick-scan noise fix (v0.6.2 debug, 21 Dec 2026)
 Sir's first real quick scan: 1,678 files, 3 dangerous, **229 caution**

@@ -103,8 +103,7 @@ npm run tauri build  # Windows NSIS installer (on Windows)
 - OTA channels: CI main pushes publish a debug-channel installer +
   `latest.json` to the rolling `debug` prerelease; `v*` tags publish
   the release channel. Both sign with the same updater keypair
-  (`TAURI_SIGNING_PRIVATE_KEY` secret; ephemeral dev key + warning
-  until Sir adds it).
+  (`TAURI_SIGNING_PRIVATE_KEY` secret, added 21 Dec 2026).
 
 ## Licensing notes
 
@@ -135,8 +134,11 @@ release.
 
 ## Beta testing (debug channel)
 
+**Panduan beta (Bahasa Indonesia): [docs/BETA.md](docs/BETA.md)** —
+cara install, daftar yang diuji, cara lapor bug, batasan, privasi.
+
 Install `JagaPC_debug_x64-setup.exe` from the rolling
-[`debug` prerelease](https://github.com/anggialansori404/JagaPC/releases/download/debug/latest.json)
+[`debug` prerelease](https://github.com/anggialansori404/JagaPC/releases/download/debug/JagaPC_debug_x64-setup.exe)
 (per-user install, no admin). Debug builds self-update only from
 that channel; there is no versioned release yet. Please test: USB
 prompt on flashdisk insert, download prompt, quick scan, quarantine
@@ -147,6 +149,5 @@ Issues on this repo, or straight to the developer.
 Known limitations, honestly: unknown executables are "Hati-hati:
 belum dikenal", never "Aman"; hash pack catches exact known files,
 repacked variants need the optional ClamAV engine; no real-time
-kernel interception (Defender stays main); signature pack is an
-unsigned dev pack until the signing secret is added; idle RAM on
-low-end PCs not yet measured.
+kernel interception (Defender stays main); idle RAM on low-end PCs
+not yet measured.
