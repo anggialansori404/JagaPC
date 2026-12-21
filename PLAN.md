@@ -101,7 +101,7 @@ free of libclamav code. Client stays proprietary.
 | 3 | Quarantine vault + history/audit export | 2–3 | ✅ done 21 Dec 2026: vault in app data (randomized .jagaq names, metadata JSON index atomic + corrupt fallback, copy+hash-verify+delete cross-volume, restore w/ occupied-target suffix, delete behind confirm), clean flow unhides + auto-quarantines danger (Bad clears), caution per-item Karantina button, Karantina tab wired to vault (badge = vault count), append-only audit JSONL + CSV export to Downloads + Catatan Terakhir list, 20 unit tests, v0.4.0 |
 | 4 | Signature pack pipeline: ClamAV hash extraction, signing, publish; client pack update + matching | 3–4 | ✅ done 21 Dec 2026: daily sigpack pipeline (~540k hashes, rolling `sigpack` release, ed25519 when secret set), client verified pack install + matching, optional managed ClamAV engine + deep scan, v0.5.0 |
 | 5 | Download watcher, silent updates, NSIS installer, signed OTA | 3–4 | ✅ done 21 Dec 2026: download watcher (3s poll, size-stable, partial-ext ignore, Tanya/Auto-karantina/Mati, optional engine check), sigpack silent check ≤6h, two-channel signed OTA (debug/release), NSIS polish + autostart default on, first-run welcome, v0.6.0 |
-| 6 | Hardening: false-positive pass, perf on low-end PC, beta with 5–10 users | 4–5 | 🔶 in progress 21 Dec 2026: FP corpus tests + rule tuning, scan yield/below-normal priority, sticky status bar, parallel ranged engine/sigpack download w/ resume+speed/ETA, Office tab + fake title bar removed, v0.6.1 debug; beta users + low-end PC measurement still owed |
+| 6 | Hardening: false-positive pass, perf on low-end PC, beta with 5–10 users | 4–5 | 🔶 in progress 21 Dec 2026: FP corpus tests + rule tuning, scan yield/below-normal priority, sticky status bar, parallel ranged engine/sigpack download w/ resume+speed/ETA, Office tab + fake title bar removed, v0.6.2 debug; beta users + low-end PC measurement still owed |
 
 Total MVP: ~23–31 focused days (~4–5 weeks part-time). No server to operate.
 
@@ -303,3 +303,26 @@ User never installs ClamAV manually. In Pengaturan: "Mesin scan lengkap
 - Beta: debug channel only, no versioned release until Sir says so.
   Still owed: 5–10 beta users, low-end PC perf measurement, signing
   secrets (SIGPACK_SIGNING_KEY, TAURI_SIGNING_PRIVATE_KEY).
+
+## Quick-scan noise fix (v0.6.2 debug, 21 Dec 2026)
+Sir's first real quick scan: 1,678 files, 3 dangerous, **229 caution**
+— a developer Downloads full of recovery `.img` images and `.apk`
+files flagged "program/archive not recognized", plus his legit
+`9router.vbs` in Startup flagged DANGEROUS with the wrong reason.
+Lessons, now rules + tests:
+- Unknown-file caution only for Windows-runnable types
+  (.exe/.com/.msi/.scr/.pif/.jar/.hta). Archives/images/APKs
+  (.zip/.rar/.7z/.iso/.img/.apk) cannot run on Windows by
+  double-click: hash pack + engine still check them, but they never
+  produce an "unknown" caution row. A synthetic corpus alone missed
+  this — the real Downloads folder is the corpus that matters.
+- Script in the Startup folder = CAUTION "script jalan otomatis saat
+  Windows nyala" (autostart review), never danger by location alone;
+  danger requires a hash/engine hit or masquerade. Reason copy is
+  per-location, not one generic dropper string.
+- "Percaya" trust action: per-finding, keyed by SHA-256, persisted
+  allowlist in app data (`trust.json`), audit entries, revoke list
+  in Pengaturan. Content change = new hash = flagged again.
+- Findings UI: danger first, unknown-runnable caution collapsed
+  into one expandable summary row, verdict filter, top-reasons line.
+  Bersihkan still acts only on danger + unhide.

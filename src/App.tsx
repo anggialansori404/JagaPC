@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { LanguagePref, loadPref, messages, resolveLocale, savePref } from "./i18n";
@@ -35,6 +35,7 @@ interface ScanReport {
 interface CleanReport { dry_run: boolean; unhidden: number; quarantined: number; skipped: number; changes: unknown[] }
 interface QuarantineItem { id: string; original_path: string; name: string; size: number; sha256: string; verdict: string; rule_id: string; reason_code: string; quarantined_at_unix: number; source_scan: string; vault_file: string }
 interface AuditEntry { ts_unix: number; event: string; detail: Record<string, unknown> }
+interface TrustEntry { sha256: string; name: string; path: string; trusted_at_unix: number }
 interface Settings {
   usb_protection: boolean; usb_mode: UsbMode; download_protection: boolean;
   download_mode: DownloadMode; engine_on_download: boolean;
@@ -93,6 +94,10 @@ export default function App() {
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const [updatePercent, setUpdatePercent] = useState<number | null>(null);
+  const [expandedReasons, setExpandedReasons] = useState<Set<string>>(new Set());
+  const [findingFilter, setFindingFilter] = useState<"all" | "danger" | "caution">("all");
+  const [trusted, setTrusted] = useState<TrustEntry[]>([]);
+  const [trustMsg, setTrustMsg] = useState<string | null>(null);
   const locale = resolveLocale(pref);
   const t = useMemo(() => messages[locale], [locale]);
   const state: StateKey = scanning ? "scan" : appState?.state ?? "warn";
@@ -127,11 +132,13 @@ export default function App() {
 
   const runScanCommand = useCallback(async (cmd: string, args: Record<string, unknown>) => {
     if (scanningRef.current) return;
-    setScanning(true); setScanError(null); setCleanMsg(null); setProgress(null);
+    setScanning(true); setScanError(null); setCleanMsg(null); setProgress(null); setExpandedReasons(new Set());
     setTab("scan");
     try {
       const r = await invoke<ScanReport>(cmd, args);
       setReport(r);
+      // Danger-first view when danger exists, else everything.
+      setFindingFilter(r.danger_count > 0 ? "danger" : "all");
     } catch (e) {
       setScanError(fmt(t.scanReal.error, { message: String(e) }));
     } finally {
@@ -192,7 +199,7 @@ export default function App() {
         ids: report.findings.map((f) => f.id), dryRun: false,
       });
       setCleanMsg(fmt(t.scanReal.cleanResult, { unhidden: c.unhidden, quarantined: c.quarantined, skipped: c.skipped }));
-      setReport((prev) => prev ? { ...prev, findings: prev.findings.filter((f) => f.verdict === "hati_hati" && f.action !== "unhide") } : prev);
+      setReport((prev) => recount(prev, (prev?.findings ?? []).filter((f) => f.verdict === "hati_hati" && f.action !== "unhide")));
       void refreshState();
     } catch (e) {
       setScanError(fmt(t.scanReal.error, { message: String(e) }));
@@ -201,10 +208,33 @@ export default function App() {
   const quarantineOne = async (f: Finding) => {
     try {
       await invoke("quarantine_finding", { id: f.id });
-      setReport((prev) => prev ? { ...prev, findings: prev.findings.filter((x) => x.id !== f.id) } : prev);
+      setReport((prev) => recount(prev, (prev?.findings ?? []).filter((x) => x.id !== f.id)));
       setCleanMsg(fmt(t.scanReal.quarantinedItem, { name: f.name }));
       void refreshState(); void refreshVault();
     } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+  };
+  const recount = (prev: ScanReport | null, findings: Finding[]): ScanReport | null =>
+    prev ? { ...prev, findings,
+      danger_count: findings.filter((f) => f.verdict === "berbahaya").length,
+      caution_count: findings.filter((f) => f.verdict === "hati_hati").length } : prev;
+  const trustOne = async (f: Finding) => {
+    try {
+      await invoke("trust_finding", { id: f.id });
+      setReport((prev) => recount(prev, (prev?.findings ?? []).filter((x) => x.id !== f.id)));
+      setCleanMsg(fmt(t.scanReal.trustedItem, { name: f.name }));
+      void refreshState(); void refreshTrusted();
+    } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+  };
+  const refreshTrusted = useCallback(async () => {
+    try { setTrusted(await invoke<TrustEntry[]>("list_trusted")); } catch { /* browser dev */ }
+  }, []);
+  useEffect(() => { if (tab === "settings") void refreshTrusted(); }, [tab, refreshTrusted]);
+  const revokeTrust = async (entry: TrustEntry) => {
+    try {
+      await invoke("revoke_trust", { sha256: entry.sha256 });
+      setTrustMsg(fmt(t.settings.trustRevoked, { name: entry.name }));
+      void refreshTrusted();
+    } catch (e) { setTrustMsg(fmt(t.quarantine.error, { message: String(e) })); }
   };
   const vaultAction = async () => {
     if (!confirm) return;
@@ -281,6 +311,16 @@ export default function App() {
       setCleanMsg(fmt(t.scanReal.quarantinedItem, { name: f.name }));
       void refreshState(); void refreshVault();
     } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+  };
+  const trustDownload = async () => {
+    if (!downloadAlert) return;
+    const f = downloadAlert.finding;
+    setDownloadAlert(null);
+    try {
+      await invoke("trust_finding", { id: f.id });
+      setCleanMsg(fmt(t.scanReal.trustedItem, { name: f.name }));
+    } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+    void refreshState();
   };
   const keepDownload = async () => {
     if (!downloadAlert) return;
@@ -377,22 +417,80 @@ export default function App() {
       ? fmt(t.statusbar.engineDownloading, { percent: appState.engine.downloading_percent ?? 0, speed: fmtSpeed(appState.engine.downloading_speed_kbps), eta: fmtEta(appState.engine.downloading_eta_secs) })
       : t.statusbar.engine;
 
-  const findingsTable = report && report.findings.length > 0 && (
+  const findingRow = (f: Finding) => (
+    <tr key={f.id}><td><b>{f.name}</b><br /><small>{f.path}</small></td>
+      <td>{reasonText(f.reason_code)}{f.detail && <><br /><small>{f.detail}</small></>}</td>
+      <td className={f.verdict === "berbahaya" ? "red" : "amber"}>
+        <b>{t.scanReal.verdict[f.verdict]}</b>
+        {!f.is_dir && (<span className="actions">
+          {f.verdict === "hati_hati" && f.action !== "unhide" && (
+            <button className="btn sm" onClick={() => void quarantineOne(f)}>
+              <BtnIcon name="lock" />{t.scanReal.quarantineItem}</button>)}
+          <button className="btn sm" onClick={() => void trustOne(f)}>
+            {t.scanReal.trustItem}</button>
+        </span>)}
+      </td></tr>
+  );
+  const sortedFindings = [...(report?.findings ?? [])].sort((a, b) =>
+    (a.verdict === "berbahaya" ? 0 : 1) - (b.verdict === "berbahaya" ? 0 : 1));
+  const dangerFindings = sortedFindings.filter((f) => f.verdict === "berbahaya");
+  const cautionFindings = sortedFindings.filter((f) => f.verdict === "hati_hati");
+  // Caution grouped per reason: one summary row per reason, expandable.
+  const cautionGroups = (() => {
+    const groups = new Map<string, Finding[]>();
+    for (const f of cautionFindings) {
+      const list = groups.get(f.reason_code) ?? [];
+      list.push(f);
+      groups.set(f.reason_code, list);
+    }
+    return [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
+  })();
+  const topReasons = (() => {
+    const counts = new Map<string, number>();
+    for (const f of sortedFindings) counts.set(f.reason_code, (counts.get(f.reason_code) ?? 0) + 1);
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .map(([code, n]) => `${reasonText(code)} (${n})`).join(" · ");
+  })();
+  const toggleReason = (code: string) => setExpandedReasons((prev) => {
+    const next = new Set(prev);
+    if (next.has(code)) next.delete(code); else next.add(code);
+    return next;
+  });
+  const findingsTable = report && report.findings.length > 0 && (<>
+    <div className="chk"><span className="tx"><small>
+      {fmt(t.scanReal.topReasons, { reasons: topReasons })}</small></span></div>
+    <div className="actions" role="group" aria-label={t.scanReal.filterLabel}>
+      <button className={`btn sm${findingFilter === "all" ? " primary" : ""}`}
+        onClick={() => setFindingFilter("all")}>
+        {fmt(t.scanReal.filterAll, { count: sortedFindings.length })}</button>
+      <button className={`btn sm${findingFilter === "danger" ? " primary" : ""}`}
+        onClick={() => setFindingFilter("danger")}>
+        {fmt(t.scanReal.filterDanger, { count: dangerFindings.length })}</button>
+      <button className={`btn sm${findingFilter === "caution" ? " primary" : ""}`}
+        onClick={() => setFindingFilter("caution")}>
+        {fmt(t.scanReal.filterCaution, { count: cautionFindings.length })}</button>
+    </div>
     <div className="tblwrap"><table>
       <thead><tr><th>{t.scanReal.colFile}</th><th>{t.scanReal.colReason}</th><th>{t.scanReal.colVerdict}</th></tr></thead>
       <tbody>
-        {report.findings.map((f) => (
-          <tr key={f.id}><td><b>{f.name}</b><br /><small>{f.path}</small></td>
-            <td>{reasonText(f.reason_code)}{f.detail && <><br /><small>{f.detail}</small></>}</td>
-            <td className={f.verdict === "berbahaya" ? "red" : "amber"}>
-              <b>{t.scanReal.verdict[f.verdict]}</b>
-              {f.verdict === "hati_hati" && f.action !== "unhide" && !f.is_dir && (<>
-                <br /><button className="btn sm" onClick={() => void quarantineOne(f)}>
-                  <BtnIcon name="lock" />{t.scanReal.quarantineItem}</button></>)}
-            </td></tr>
-        ))}
+        {findingFilter !== "caution" && dangerFindings.map(findingRow)}
+        {findingFilter !== "danger" && cautionGroups.map(([code, group]) => {
+          const expanded = expandedReasons.has(code) || group.length === 1;
+          return (<Fragment key={code}>
+            {group.length > 1 && (
+              <tr>
+                <td><b>{fmt(t.scanReal.reasonGroup, { reason: reasonText(code), count: group.length })}</b>
+                  {code === "reason.unknownExecutable" && <><br /><small>{t.scanReal.unknownGroupSub}</small></>}</td>
+                <td>{reasonText(code)}</td>
+                <td className="amber"><b>{t.scanReal.verdict.hati_hati}</b><br />
+                  <button className="btn sm" onClick={() => toggleReason(code)}>
+                    {expanded ? t.scanReal.hideUnknown : t.scanReal.showUnknown}</button>
+                </td></tr>)}
+            {expanded && group.map(findingRow)}
+          </Fragment>);
+        })}
       </tbody></table></div>
-  );
+  </>);
 
   const scanButtons = (
     <div className="actions">
@@ -483,6 +581,9 @@ export default function App() {
                   </button>
                   <button className="btn" onClick={() => void keepDownload()}>
                     {t.downloadAlert.keepFile}
+                  </button>
+                  <button className="btn" onClick={() => void trustDownload()}>
+                    {t.downloadAlert.trustFile}
                   </button>
                 </>)}
               </div>
@@ -775,6 +876,18 @@ export default function App() {
             <label className="chk"><input type="checkbox" checked={settings?.light_mode ?? false}
               onChange={(e) => void updateSettings({ light_mode: e.target.checked })} />
               <span className="tx"><b>{t.settings.lightMode}</b><small>{t.settings.lightModeSub}</small></span></label>
+          </fieldset>
+          <fieldset><legend>{t.settings.trustLegend}</legend>
+            <div className="chk"><span className="tx"><small>{t.settings.trustSub}</small></span></div>
+            {trusted.length === 0
+              ? <div className="chk"><span className="tx"><small>{t.settings.trustEmpty}</small></span></div>
+              : trusted.map((entry) => (
+                <div className="chk" key={entry.sha256}>
+                  <span className="tx"><b>{entry.name}</b><small>{entry.path}</small></span>
+                  <span className="st"><button className="btn sm"
+                    onClick={() => void revokeTrust(entry)}>{t.settings.trustRevoke}</button></span>
+                </div>))}
+            {trustMsg && <div className="chk"><span className="tx"><small>{trustMsg}</small></span></div>}
           </fieldset>
           <fieldset><legend>{t.settings.about}</legend>
             <div className="chk"><span className="tx"><b>{fmt(t.settings.versionLine, {

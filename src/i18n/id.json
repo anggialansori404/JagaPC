@@ -179,7 +179,12 @@
     "updateUpToDate": "Sudah versi terbaru.",
     "updateError": "Belum bisa memeriksa update: {message}",
     "updateDownloading": "Mengunduh update… {percent}%",
-    "updateInstalling": "Memasang update, JagaPC akan mulai ulang…"
+    "updateInstalling": "Memasang update, JagaPC akan mulai ulang…",
+    "trustLegend": "File yang Dipercaya",
+    "trustSub": "File yang kamu tandai Percaya tidak ditandai lagi selama isinya tidak berubah. Cabut kepercayaan kalau berubah pikiran.",
+    "trustEmpty": "Belum ada file yang dipercaya.",
+    "trustRevoke": "Cabut",
+    "trustRevoked": "Kepercayaan {name} dicabut."
   },
   "statusbar": {
     "database": "Database: bawaan · paket tanda tangan menyusul",
@@ -228,7 +233,19 @@
     "deepLightMode": "Mode ringan aktif: scan lengkap dimatikan. Matikan Mode ringan di Pengaturan untuk memakai mesin.",
     "deepStarting": "Menyalakan mesin ClamAV, memuat database…",
     "deepScanning": "Mesin ClamAV sedang memeriksa…",
-    "deepNotInstalled": "Mesin ClamAV belum terpasang. Pasang dulu di Pengaturan."
+    "deepNotInstalled": "Mesin ClamAV belum terpasang. Pasang dulu di Pengaturan.",
+    "trustItem": "Percaya",
+    "trustedItem": "{name} dipercaya. File ini tidak akan ditandai lagi selama isinya tidak berubah.",
+    "filterLabel": "Tampilkan",
+    "filterAll": "Semua ({count})",
+    "filterDanger": "Berbahaya ({count})",
+    "filterCaution": "Hati-hati ({count})",
+    "unknownGroup": "{count} program belum dikenal",
+    "unknownGroupSub": "Program yang belum dikenal JagaPC. Biasanya installer atau tool punyamu sendiri — buka daftarnya untuk karantina atau tandai Percaya satu per satu.",
+    "showUnknown": "Lihat daftarnya",
+    "hideUnknown": "Sembunyikan daftarnya",
+    "topReasons": "Alasan terbanyak: {reasons}",
+    "reasonGroup": "{reason} — {count} file"
   },
   "reason": {
     "hashKnownBad": "Sidik jari file cocok dengan virus yang dikenal",
@@ -241,8 +258,9 @@
     "execMasquerade": "Program menyamar sebagai dokumen di folder sementara",
     "execInTemp": "Program berjalan dari folder sementara",
     "docNameExecutable": "Program memakai nama dokumen — hati-hati, ini bukan dokumen",
-    "unknownExecutable": "Hati-hati: program/arsip ini belum dikenal",
-    "clamavFound": "Terdeteksi mesin ClamAV"
+    "unknownExecutable": "Hati-hati: program ini belum dikenal",
+    "clamavFound": "Terdeteksi mesin ClamAV",
+    "autostartScript": "Script jalan otomatis saat Windows nyala — periksa, ini punyamu?"
   },
   "warnReason": {
     "neverScanned": "Belum pernah scan",
@@ -284,7 +302,9 @@
     "download_checked": "Unduhan diperiksa",
     "download_auto_quarantined": "Unduhan berbahaya dikarantina otomatis",
     "download_dismissed": "Peringatan unduhan diabaikan",
-    "app_update_installing": "Update aplikasi dipasang"
+    "app_update_installing": "Update aplikasi dipasang",
+    "trust_added": "File dipercaya",
+    "trust_revoked": "Kepercayaan file dicabut"
   },
   "database": {
     "updated": "Database diperbarui: versi {version}, {count} tanda tangan.",
@@ -306,7 +326,8 @@
     "bodyCaution": "File ini belum dikenal atau mencurigakan. Kalau tidak yakin dari mana asalnya, karantina saja.",
     "autoQuarantined": "{name} berbahaya dan sudah dimasukkan ke karantina otomatis.",
     "quarantineNow": "Karantina Sekarang",
-    "keepFile": "Simpan File Ini"
+    "keepFile": "Simpan File Ini",
+    "trustFile": "Percaya File Ini"
   },
   "welcome": {
     "title": "Selamat datang di JagaPC",

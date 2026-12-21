@@ -336,7 +336,16 @@ const DOC_EXTS: &[&str] = &[
     "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "jpg", "jpeg", "png", "gif", "txt", "mp3",
     "mp4", "zip",
 ];
-const EXEC_EXTS: &[&str] = &["exe", "com", "msi", "dll", "scr", "cpl", "jar", "apk"];
+/// Directly Windows-runnable types. .apk/.dll/.cpl are NOT here: an
+/// APK cannot run on Windows and a DLL is not launched by double-click
+/// (both are still hash-checked below).
+const EXEC_EXTS: &[&str] = &["exe", "com", "msi", "scr", "pif", "jar"];
+/// Unknown-file caution applies only to these Windows-runnable types
+/// (Sir's real quick scan, 21 Dec 2026: 229 caution rows, mostly .img
+/// recovery images and .apk files in Downloads that cannot run here).
+/// Archives/images (.zip/.rar/.7z/.iso/.img/.apk) get hash + engine
+/// checks, never an "unknown" caution row.
+const UNKNOWN_CAUTION_EXTS: &[&str] = &["exe", "com", "msi", "scr", "pif", "jar", "hta"];
 const SCRIPT_EXTS: &[&str] = &["vbs", "js", "jse", "wsf", "bat", "cmd", "ps1", "hta"];
 const ARCHIVE_EXTS: &[&str] = &["zip", "rar", "7z", "iso", "img", "cab"];
 const DOC_WORDS: &[&str] = &[
@@ -463,6 +472,7 @@ fn evaluate_dir(
         let hashable = !e.is_dir
             && e.size <= HASH_MAX_BYTES
             && (EXEC_EXTS.contains(&ext.as_str())
+                || ["dll", "cpl", "apk"].contains(&ext.as_str())
                 || SCRIPT_EXTS.contains(&ext.as_str())
                 || ARCHIVE_EXTS.contains(&ext.as_str())
                 || ext == "lnk"
@@ -585,43 +595,50 @@ fn evaluate_dir(
                 }
             }
 
-            // Script droppers in user-writable locations. Directly in
-            // Downloads/Temp/Startup = danger; nested inside a project
-            // folder that merely lives under Downloads = caution only
-            // (Phase 6 FP tuning: dev projects carry .bat/.js files).
+            // Scripts in user-writable locations, verdict by location:
+            // - Startup folder: CAUTION autostart review. Plenty of
+            //   legit tools park a .vbs/.bat there (Sir's 9router.vbs);
+            //   danger only via hash/engine hit or masquerade rules.
+            // - Directly in Downloads/Temp/Public/AppData: danger
+            //   dropper. Nested in a project below Downloads: caution.
             if SCRIPT_EXTS.contains(&ext.as_str()) {
                 let loc = location_path(&e.path, scan_root);
                 if is_risky_location(&loc) {
-                    // Direct child of a risky folder (Downloads/x.bat,
-                    // Startup/x.vbs), not nested in a project below it.
-                    let parent_risky = loc
+                    let parent_name = loc
                         .parent()
                         .and_then(|d| d.file_name())
-                        .map(|n| {
-                            let n = n.to_string_lossy().to_ascii_lowercase();
-                            [
-                                "downloads", "download", "temp", "tmp", "appdata",
-                                "$recycle.bin", "recycler", "startup", "public",
-                            ]
-                            .contains(&n.as_str())
-                        })
-                        .unwrap_or(false);
-                    out.push(make_finding(
-                        e,
-                        if parent_risky {
-                            Verdict::Berbahaya
-                        } else {
-                            Verdict::HatiHati
-                        },
-                        "script_dropper",
-                        "reason.scriptDropper",
-                        if parent_risky {
-                            Action::QuarantineLater
-                        } else {
-                            Action::Review
-                        },
-                        sha.clone(),
-                    ));
+                        .map(|n| n.to_string_lossy().to_ascii_lowercase())
+                        .unwrap_or_default();
+                    let in_startup = parent_name == "startup"
+                        || path_has_component(&loc, &["startup"]);
+                    let parent_risky = [
+                        "downloads", "download", "temp", "tmp", "appdata",
+                        "$recycle.bin", "recycler", "public",
+                    ]
+                    .contains(&parent_name.as_str());
+                    let (verdict, rule_id, reason, action) = if in_startup {
+                        (
+                            Verdict::HatiHati,
+                            "autostart_script",
+                            "reason.autostartScript",
+                            Action::Review,
+                        )
+                    } else if parent_risky {
+                        (
+                            Verdict::Berbahaya,
+                            "script_dropper",
+                            "reason.scriptDropper",
+                            Action::QuarantineLater,
+                        )
+                    } else {
+                        (
+                            Verdict::HatiHati,
+                            "script_dropper",
+                            "reason.scriptDropper",
+                            Action::Review,
+                        )
+                    };
+                    out.push(make_finding(e, verdict, rule_id, reason, action, sha.clone()));
                     flagged = true;
                 }
             }
@@ -663,17 +680,11 @@ fn evaluate_dir(
                 flagged = true;
             }
 
-            // Unknown executable/archive: honest "belum dikenal".
-            // Phase 6 FP tuning: .dll/.cpl are not directly runnable
-            // (hash pack still checks them) and archives outside risky
-            // locations are usually backups — flagging every .zip/.dll
-            // drowned real findings in caution noise.
-            let unknown_runnable = EXEC_EXTS.contains(&ext.as_str())
-                && ext != "dll"
-                && ext != "cpl";
-            let unknown_archive = ARCHIVE_EXTS.contains(&ext.as_str())
-                && is_risky_location(&location_path(&e.path, scan_root));
-            if !flagged && (unknown_runnable || unknown_archive) {
+            // Unknown Windows-runnable file: honest "belum dikenal".
+            // Archives/images/APKs never get this row (see
+            // UNKNOWN_CAUTION_EXTS) — hash pack + engine still check
+            // them, but they cannot run on Windows by double-click.
+            if !flagged && UNKNOWN_CAUTION_EXTS.contains(&ext.as_str()) {
                 out.push(make_finding(
                     e,
                     Verdict::HatiHati,
@@ -902,7 +913,32 @@ pub fn scan_path_cancellable(
     Ok(report)
 }
 
+/// Remove findings whose SHA-256 the user explicitly trusted
+/// ("Percaya"). Trust is by content hash: if the file changes, its
+/// hash changes and it is flagged again. Returns how many were removed.
+pub fn apply_trust(report: &mut ScanReport, trusted: &HashSet<String>) -> usize {
+    let before = report.findings.len();
+    report.findings.retain(|f| match &f.sha256 {
+        Some(sha) => !trusted.contains(&sha.to_ascii_lowercase()),
+        None => true,
+    });
+    finish(report);
+    before - report.findings.len()
+}
+
 fn finish(report: &mut ScanReport) {
+    // Danger first, then caution; stable by name within a verdict so
+    // the UI never buries a real threat under caution noise.
+    report.findings.sort_by(|a, b| {
+        let rank = |v: Verdict| match v {
+            Verdict::Berbahaya => 0,
+            Verdict::HatiHati => 1,
+            Verdict::Aman => 2,
+        };
+        rank(a.verdict)
+            .cmp(&rank(b.verdict))
+            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+    });
     report.danger_count = report
         .findings
         .iter()
@@ -1173,7 +1209,7 @@ mod tests {
     fn unknown_executable_is_caution_not_safe() {
         let dir = temp_dir("unknown");
         write(&dir, "setup_tool.exe", "MZ");
-        write(&dir, "Downloads/arsip.zip", "PK"); // archive in risky location
+        write(&dir, "Downloads/installer.msi", "MSI");
         let report = scan(&dir);
         assert_eq!(report.caution_count, 2);
         assert!(report
@@ -1359,6 +1395,83 @@ mod tests {
         write(&dir, "App/readme.txt", "hi");
         let report = scan(&dir);
         assert_eq!(report.findings.len(), 0, "{:?}", rules(&report));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+
+    #[test]
+    fn unknown_archives_images_apk_no_caution() {
+        // Sir's real Downloads (21 Dec 2026): recovery .img + .apk +
+        // archives flooded quick scan with 229 caution rows. None of
+        // these run on Windows; hash/engine still check them.
+        let dir = temp_dir("fp-archives");
+        for name in [
+            "Downloads/20260705-recovery.img",
+            "Downloads/app-arm64-v8a-debug.apk",
+            "Downloads/app-debug.apk",
+            "Downloads/arsip.zip",
+            "Downloads/backup.rar",
+            "Downloads/tools.7z",
+            "Downloads/windows.iso",
+            "Downloads/paket.cab",
+        ] {
+            write(&dir, name, "clean content");
+        }
+        let report = scan(&dir);
+        assert_eq!(report.findings.len(), 0, "{:?}", rules(&report));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn startup_script_is_caution_autostart_not_danger() {
+        // Sir's 9router.vbs: a legit autostart script must be a
+        // review caution with the right reason, never DANGEROUS.
+        let dir = temp_dir("startup-vbs");
+        write(
+            &dir,
+            "AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup/9router.vbs",
+            "CreateObject(\"WScript.Shell\").Run \"9router\"",
+        );
+        // Quick scan roots include the Startup folder itself.
+        let startup = dir.join("AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup");
+        let report = scan_path(&startup, &BuiltinHashes, &mut |_| {}).unwrap();
+        assert_eq!(report.danger_count, 0, "{:?}", rules(&report));
+        assert_eq!(report.caution_count, 1);
+        let f = &report.findings[0];
+        assert_eq!(f.rule_id, "autostart_script");
+        assert_eq!(f.reason_code, "reason.autostartScript");
+        assert_eq!(f.action, Action::Review);
+        assert!(f.sha256.is_some(), "trust action needs the hash");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn trust_excludes_by_hash_and_change_reflags() {
+        let dir = temp_dir("trust");
+        write(&dir, "Downloads/mytool.exe", "MZ v1");
+        let mut report = scan(&dir);
+        assert_eq!(report.caution_count, 1);
+        let sha = report.findings[0].sha256.clone().unwrap();
+        let trusted: HashSet<String> = [sha].into_iter().collect();
+        assert_eq!(apply_trust(&mut report, &trusted), 1);
+        assert_eq!(report.findings.len(), 0);
+        assert_eq!(report.caution_count, 0);
+        // Same path, changed content -> new hash -> flagged again.
+        write(&dir, "Downloads/mytool.exe", "MZ v2 changed");
+        let mut report2 = scan(&dir);
+        assert_eq!(apply_trust(&mut report2, &trusted), 0);
+        assert_eq!(report2.caution_count, 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn findings_sorted_danger_first() {
+        let dir = temp_dir("sort");
+        write(&dir, "Downloads/aaa-setup.exe", "MZ");
+        write(&dir, "Downloads/invoice.pdf.exe", "MZ");
+        let report = scan(&dir);
+        assert_eq!(report.findings[0].verdict, Verdict::Berbahaya);
+        assert_eq!(report.findings[1].verdict, Verdict::HatiHati);
         let _ = fs::remove_dir_all(&dir);
     }
 

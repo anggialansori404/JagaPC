@@ -1,6 +1,6 @@
 [package]
 name = "jagapc"
-version = "0.6.1"
+version = "0.6.2"
 description = "JagaPC — second-layer antivirus for Indonesian PCs"
 authors = ["Anggi Al Ansori"]
 edition = "2021"

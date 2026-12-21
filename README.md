@@ -124,7 +124,7 @@ npm run tauri build  # Windows NSIS installer (on Windows)
 3. Quarantine vault + history/audit export ✅
 4. Signature pack pipeline + optional ClamAV engine ✅
 5. Download watcher, silent updates, NSIS + signed OTA ✅
-6. Hardening: false-positive pass, low-end perf, beta 🔶 (v0.6.1 debug)
+6. Hardening: false-positive pass, low-end perf, beta 🔶 (v0.6.2 debug)
 
 ## License note
 

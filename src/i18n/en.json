@@ -179,7 +179,12 @@
     "updateUpToDate": "Already on the latest version.",
     "updateError": "Could not check for updates yet: {message}",
     "updateDownloading": "Downloading update… {percent}%",
-    "updateInstalling": "Installing update, JagaPC will restart…"
+    "updateInstalling": "Installing update, JagaPC will restart…",
+    "trustLegend": "Trusted Files",
+    "trustSub": "Files you marked Trust are not flagged again unless their content changes. Revoke trust if you change your mind.",
+    "trustEmpty": "No trusted files yet.",
+    "trustRevoke": "Revoke",
+    "trustRevoked": "Trust for {name} revoked."
   },
   "statusbar": {
     "database": "Database: built-in · signature pack coming",
@@ -228,7 +233,19 @@
     "deepLightMode": "Light mode is on: deep scan is disabled. Turn Light mode off in Settings to use the engine.",
     "deepStarting": "Starting the ClamAV engine, loading database…",
     "deepScanning": "ClamAV engine is scanning…",
-    "deepNotInstalled": "ClamAV engine is not installed yet. Install it in Settings first."
+    "deepNotInstalled": "ClamAV engine is not installed yet. Install it in Settings first.",
+    "trustItem": "Trust",
+    "trustedItem": "{name} trusted. This file will not be flagged again unless its content changes.",
+    "filterLabel": "Show",
+    "filterAll": "All ({count})",
+    "filterDanger": "Dangerous ({count})",
+    "filterCaution": "Caution ({count})",
+    "unknownGroup": "{count} unrecognized programs",
+    "unknownGroupSub": "Programs JagaPC does not recognize yet. Usually your own installers or tools — expand the list to quarantine or trust them one by one.",
+    "showUnknown": "Show the list",
+    "hideUnknown": "Hide the list",
+    "topReasons": "Top reasons: {reasons}",
+    "reasonGroup": "{reason} — {count} files"
   },
   "reason": {
     "hashKnownBad": "File fingerprint matches a known virus",
@@ -241,8 +258,9 @@
     "execMasquerade": "Program disguised as a document in a temp folder",
     "execInTemp": "Program running from a temp folder",
     "docNameExecutable": "Program using a document name — careful, this is not a document",
-    "unknownExecutable": "Caution: this program/archive is not recognized yet",
-    "clamavFound": "Detected by the ClamAV engine"
+    "unknownExecutable": "Caution: this program is not recognized yet",
+    "clamavFound": "Detected by the ClamAV engine",
+    "autostartScript": "Script that runs automatically when Windows starts — check it, is it yours?"
   },
   "warnReason": {
     "neverScanned": "Never scanned yet",
@@ -284,7 +302,9 @@
     "download_checked": "Download checked",
     "download_auto_quarantined": "Dangerous download auto-quarantined",
     "download_dismissed": "Download warning dismissed",
-    "app_update_installing": "App update installed"
+    "app_update_installing": "App update installed",
+    "trust_added": "File trusted",
+    "trust_revoked": "File trust revoked"
   },
   "database": {
     "updated": "Database updated: version {version}, {count} signatures.",
@@ -306,7 +326,8 @@
     "bodyCaution": "This file is unrecognized or suspicious. If you are not sure where it came from, quarantine it.",
     "autoQuarantined": "{name} is dangerous and was moved to quarantine automatically.",
     "quarantineNow": "Quarantine Now",
-    "keepFile": "Keep This File"
+    "keepFile": "Keep This File",
+    "trustFile": "Trust This File"
   },
   "welcome": {
     "title": "Welcome to JagaPC",

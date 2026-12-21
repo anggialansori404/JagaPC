@@ -9,6 +9,7 @@ mod quarantine;
 mod scanner;
 mod sigpack;
 mod state;
+mod trust;
 mod updater;
 mod usb;
 mod watcher;
@@ -99,6 +100,16 @@ impl AppState {
     }
     fn data_path(&self) -> Option<PathBuf> {
         self.data_dir.lock().ok().and_then(|d| d.clone())
+    }
+    fn trust_store(&self) -> Result<trust::TrustStore, String> {
+        let dir = self.data_path().ok_or("app data dir not ready")?;
+        Ok(trust::TrustStore::open(dir.join("trust.json")))
+    }
+    fn trusted_hashes(&self) -> std::collections::HashSet<String> {
+        match self.data_path() {
+            Some(dir) => trust::trusted_hashes(&dir),
+            None => Default::default(),
+        }
     }
     fn pack_info(&self) -> sigpack::PackInfo {
         let now = SystemTime::now()
@@ -323,8 +334,10 @@ fn run_scan(
     let combined = CombinedHashes {
         pack: pack_guard.as_ref(),
     };
-    let report = scanner::scan_paths(&roots, &combined, &mut progress, &state.cancel);
+    let mut report = scanner::scan_paths(&roots, &combined, &mut progress, &state.cancel);
     drop(pack_guard);
+    // User-trusted files (by SHA-256) never appear as findings.
+    scanner::apply_trust(&mut report, &state.trusted_hashes());
 
     {
         let mut store = state.last_findings.lock().unwrap();
@@ -536,6 +549,89 @@ fn quarantine_finding(
     state.save();
     emit_state(&app);
     Ok(item)
+}
+
+
+/// "Percaya": trust a finding's file by SHA-256. Excluded from all
+/// future findings until revoked or the file content changes.
+#[tauri::command]
+fn trust_finding(
+    id: String,
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<trust::TrustEntry, String> {
+    let finding = state
+        .last_findings
+        .lock()
+        .map_err(|e| e.to_string())?
+        .get(&id)
+        .cloned()
+        .or_else(|| {
+            state
+                .pending_downloads
+                .lock()
+                .ok()
+                .and_then(|m| m.get(&id).cloned())
+        })
+        .ok_or("finding not found")?;
+    if finding.is_dir {
+        return Err("cannot trust a folder".into());
+    }
+    let sha = match &finding.sha256 {
+        Some(sha) => sha.clone(),
+        None => scanner::hash_file(Path::new(&finding.path))
+            .map(|h| h.sha256_hex())
+            .map_err(|e| e.to_string())?,
+    };
+    let entry = state
+        .trust_store()?
+        .add(&sha, &finding.name, &finding.path)
+        .map_err(|e| e.to_string())?;
+    state.last_findings.lock().unwrap().remove(&id);
+    state.pending_downloads.lock().unwrap().remove(&id);
+    {
+        let mut p = state.persisted.lock().unwrap();
+        if let Some(last) = p.last_scan.as_mut() {
+            match finding.verdict {
+                Verdict::Berbahaya => last.danger_count = last.danger_count.saturating_sub(1),
+                Verdict::HatiHati => last.caution_count = last.caution_count.saturating_sub(1),
+                Verdict::Aman => {}
+            }
+            last.findings_count = last.findings_count.saturating_sub(1);
+        }
+    }
+    state.audit_log(
+        "trust_added",
+        serde_json::json!({"name": entry.name, "path": entry.path, "sha256": entry.sha256}),
+    );
+    state.save();
+    emit_state(&app);
+    Ok(entry)
+}
+
+#[tauri::command]
+fn list_trusted(state: State<'_, Arc<AppState>>) -> Result<Vec<trust::TrustEntry>, String> {
+    Ok(state.trust_store()?.list())
+}
+
+#[tauri::command]
+fn revoke_trust(
+    sha256: String,
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<(), String> {
+    let removed = state
+        .trust_store()?
+        .revoke(&sha256)
+        .map_err(|e| e.to_string())?;
+    if let Some(entry) = removed {
+        state.audit_log(
+            "trust_revoked",
+            serde_json::json!({"name": entry.name, "path": entry.path, "sha256": entry.sha256}),
+        );
+    }
+    emit_state(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -815,6 +911,14 @@ async fn deep_scan(
             }
         })
         .collect();
+    let trusted = state.trusted_hashes();
+    let findings: Vec<Finding> = findings
+        .into_iter()
+        .filter(|f| match &f.sha256 {
+            Some(sha) => !trusted.contains(&sha.to_ascii_lowercase()),
+            None => true,
+        })
+        .collect();
     let report = ScanReport {
         root: path.clone(),
         cancelled: false,
@@ -934,6 +1038,12 @@ fn check_download(app: &AppHandle, state: &Arc<AppState>, path: &Path, mode: Dow
         }
     }
 
+    // Trusted by hash: silent, no prompt (content change re-flags).
+    let trusted = state.trusted_hashes();
+    findings.retain(|f| match &f.sha256 {
+        Some(sha) => !trusted.contains(&sha.to_ascii_lowercase()),
+        None => true,
+    });
     let verdict = scanner::worst_verdict(&findings);
     let name = path
         .file_name()
@@ -1246,6 +1356,9 @@ pub fn run() {
             scan_usb,
             clean_findings,
             quarantine_finding,
+            trust_finding,
+            list_trusted,
+            revoke_trust,
             list_quarantine,
             restore_quarantine,
             delete_quarantine,
