@@ -18,7 +18,7 @@ use std::fs;
 use std::io::{self, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -142,7 +142,7 @@ pub fn parse_engine_version(text: &str) -> Option<String> {
 }
 
 fn probe_version(exe: &Path, arg: &str) -> Option<String> {
-    let out = Command::new(exe).arg(arg).output().ok()?;
+    let out = crate::proc::silent_command(exe).arg(arg).stdin(Stdio::null()).output().ok()?;
     // clamd prints its banner/usage to stderr on some builds; check both.
     parse_engine_version(&String::from_utf8_lossy(&out.stdout))
         .or_else(|| parse_engine_version(&String::from_utf8_lossy(&out.stderr)))
@@ -390,9 +390,10 @@ pub fn run_freshclam(data_dir: &Path) -> io::Result<()> {
         io::Error::new(io::ErrorKind::NotFound, "freshclam not found")
     })?;
     let conf = managed_dir(data_dir).join("freshclam.conf");
-    let out = Command::new(&freshclam)
+    let out = crate::proc::silent_command(&freshclam)
         .arg(format!("--config-file={}", conf.to_string_lossy()))
         .arg(format!("--datadir={}", db_dir(data_dir).to_string_lossy()))
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .output()?;
@@ -610,10 +611,25 @@ fn ensure_daemon(
     let conf = managed_dir(data_dir).join("clamd.conf");
     fs::write(&conf, clamd_conf_with_db(data_dir, &db))?;
     progress("starting");
-    let child = Command::new(&clamd)
+    // Silent spawn: no console window; startup output goes to a
+    // log file (clamd.conf LogFile covers runtime logging).
+    let stdout_log = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(managed_dir(data_dir).join("clamd-stdout.log"))
+        .map(Stdio::from)
+        .unwrap_or_else(|_| Stdio::null());
+    let stderr_log = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(managed_dir(data_dir).join("clamd-stdout.log"))
+        .map(Stdio::from)
+        .unwrap_or_else(|_| Stdio::null());
+    let child = crate::proc::silent_command(&clamd)
         .arg(format!("--config-file={}", conf.to_string_lossy()))
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stdin(Stdio::null())
+        .stdout(stdout_log)
+        .stderr(stderr_log)
         .spawn()?;
     *daemon.child.lock().unwrap() = Some(child);
     progress("loading");

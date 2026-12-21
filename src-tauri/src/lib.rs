@@ -5,6 +5,7 @@ mod cli;
 mod contextmenu;
 mod download;
 mod engine;
+mod proc;
 mod publisher;
 #[allow(dead_code)]
 mod quarantine;
@@ -1511,18 +1512,21 @@ fn open_url(url: String) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        std::process::Command::new("cmd")
+        crate::proc::silent_command("cmd")
             .args(["/C", "start", "", &url])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
             .spawn()
             .map_err(|e| e.to_string())?;
     }
     #[cfg(target_os = "macos")]
     {
-        std::process::Command::new("open").arg(&url).spawn().map_err(|e| e.to_string())?;
+        crate::proc::silent_command("open").arg(&url).spawn().map_err(|e| e.to_string())?;
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        std::process::Command::new("xdg-open").arg(&url).spawn().map_err(|e| e.to_string())?;
+        crate::proc::silent_command("xdg-open").arg(&url).spawn().map_err(|e| e.to_string())?;
     }
     Ok(())
 }
