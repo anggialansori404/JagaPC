@@ -7,11 +7,13 @@
 use std::path::Path;
 
 /// Registry keys (relative to HKCU) for the file and folder verbs.
+#[cfg_attr(not(windows), allow(dead_code))]
 pub const VERB_KEYS: [&str; 2] = [
     "Software\\Classes\\*\\shell\\JagaPCScan",
     "Software\\Classes\\Directory\\shell\\JagaPCScan",
 ];
 
+#[cfg_attr(not(windows), allow(dead_code))]
 pub fn verb_label(lang: &str) -> &'static str {
     if lang.starts_with("en") {
         "Scan with JagaPC"
@@ -36,7 +38,7 @@ pub fn set_context_menu(enabled: bool, lang: &str) -> std::io::Result<()> {
     fn wide(s: &str) -> Vec<u16> {
         format!("{s}\0").encode_utf16().collect()
     }
-    unsafe fn set_default(key: HKEY, value: &str) -> i32 {
+    unsafe fn set_default(key: HKEY, value: &str) -> u32 {
         let v = wide(value);
         let bytes = std::slice::from_raw_parts(v.as_ptr() as *const u8, v.len() * 2);
         RegSetValueExW(key, std::ptr::null(), 0, REG_SZ, bytes.as_ptr(), bytes.len() as u32)
