@@ -11,6 +11,14 @@ signed signature-pack and app-update downloads.
 
 ## Status
 
+Phase 3 (v0.4.0): quarantine vault in app data — dangerous findings are
+isolated under randomized `.jagaq` names with a metadata index
+(copy + SHA-256 verify + delete, cross-volume safe), restore/delete
+from the Karantina tab behind confirm dialogs, clean flow unhides user
+files and auto-quarantines danger so the red state clears, caution
+findings get a per-item quarantine button, append-only audit log
+(JSONL) with CSV export and a recent-log list.
+
 Phase 2 (v0.3.0): USB insertion watch (removable-drive polling,
 Ask/Auto/Off prompt modes), Beranda wired to real persisted state
 (settings + last scan summary in app config JSON; honest built-in

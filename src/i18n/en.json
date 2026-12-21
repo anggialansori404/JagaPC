@@ -118,7 +118,20 @@
     "srcUsb": "Flash drive E:\\ · today 10.02 · detected by ClamAV engine",
     "srcApk": "Downloads · yesterday · OTP code stealer",
     "srcMacro": "Email · 3 days ago · suspicious macro",
-    "empty": "No findings from the last scan yet. The quarantine vault (isolate + restore + delete) arrives in the next phase; for now dangerous findings are reported and hidden files can be restored."
+    "empty": "The quarantine vault is empty. Dangerous files you clean are locked here and can be restored anytime.",
+    "colDate": "Date",
+    "colVerdict": "Verdict",
+    "confirmRestore": "Restore {name} to its original location? The file will be able to run again.",
+    "confirmDelete": "Permanently delete {name} from quarantine? This cannot be undone.",
+    "confirmYes": "Yes, Continue",
+    "confirmNo": "Cancel",
+    "restored": "{name} restored to {path}.",
+    "restoredRenamed": "Original location was occupied, {name} restored as {path}.",
+    "deleted": "{name} permanently deleted from quarantine.",
+    "error": "Failed: {message}",
+    "auditLegend": "Recent Log",
+    "auditEmpty": "No log entries yet.",
+    "exportDone": "Log exported to {path}."
   },
   "office": {
     "title": "Office — 12 PCs",
@@ -181,7 +194,7 @@
     "colReason": "Reason",
     "colVerdict": "Status",
     "cleanRestore": "Clean & Restore",
-    "cleanResult": "{unhidden} files restored · {skipped} awaiting quarantine (next phase)",
+    "cleanResult": "{unhidden} files restored · {quarantined} quarantined · {skipped} awaiting your decision",
     "error": "Scan failed: {message}",
     "verdict": {
       "aman": "SAFE",
@@ -194,7 +207,9 @@
     "currentPath": "Checking {path}",
     "cancelled": "Scan cancelled — partial results below.",
     "cancel": "Cancel Scan",
-    "lastScan": "Last scan: {root} · {files} files · {danger} dangerous · {caution} caution"
+    "lastScan": "Last scan: {root} · {files} files · {danger} dangerous · {caution} caution",
+    "quarantineItem": "Quarantine",
+    "quarantinedItem": "{name} moved to quarantine."
   },
   "reason": {
     "hashKnownBad": "File fingerprint matches a known virus",
@@ -226,5 +241,14 @@
     "ignore": "Ignore",
     "noDrive": "No flash drive detected. Plug one in, then try again.",
     "chooseDrive": "Choose flash drive"
+  },
+  "auditEvent": {
+    "scan_finished": "Scan finished",
+    "clean": "Clean & restore",
+    "quarantine": "Quarantined",
+    "quarantine_restore": "Restored from quarantine",
+    "quarantine_delete": "Deleted from quarantine",
+    "settings_changed": "Settings changed",
+    "audit_export": "Log exported"
   }
 }

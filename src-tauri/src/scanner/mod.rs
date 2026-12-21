@@ -707,6 +707,8 @@ pub struct CleanReport {
     pub dry_run: bool,
     pub changes: Vec<CleanChange>,
     pub unhidden: u64,
+    /// Danger findings moved into the quarantine vault (Phase 3).
+    pub quarantined: u64,
     pub skipped: u64,
 }
 

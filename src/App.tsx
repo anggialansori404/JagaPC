@@ -20,7 +20,9 @@ interface ScanReport {
   root: string; cancelled: boolean; scanned_files: number; scanned_dirs: number;
   skipped: number; findings: Finding[]; danger_count: number; caution_count: number;
 }
-interface CleanReport { dry_run: boolean; unhidden: number; skipped: number; changes: unknown[] }
+interface CleanReport { dry_run: boolean; unhidden: number; quarantined: number; skipped: number; changes: unknown[] }
+interface QuarantineItem { id: string; original_path: string; name: string; size: number; sha256: string; verdict: string; rule_id: string; reason_code: string; quarantined_at_unix: number; source_scan: string; vault_file: string }
+interface AuditEntry { ts_unix: number; event: string; detail: Record<string, unknown> }
 interface Settings {
   usb_protection: boolean; usb_mode: UsbMode; download_protection: boolean;
   copy_protection: boolean; auto_update: boolean; light_mode: boolean; language: string;
@@ -32,7 +34,7 @@ interface LastScan {
 }
 interface AppStateView {
   settings: Settings; last_scan: LastScan | null;
-  state: StateKey; state_reason: string; scanning: boolean;
+  state: StateKey; state_reason: string; scanning: boolean; quarantine_count: number;
 }
 interface Progress { scanned_files: number; scanned_dirs: number; findings: number; current_path: string }
 interface Drive { path: string; label: string }
@@ -52,6 +54,10 @@ export default function App() {
   const [cleanMsg, setCleanMsg] = useState<string | null>(null);
   const [usbPrompt, setUsbPrompt] = useState<Drive | null>(null);
   const [drives, setDrives] = useState<Drive[]>([]);
+  const [vault, setVault] = useState<QuarantineItem[]>([]);
+  const [audit, setAudit] = useState<AuditEntry[]>([]);
+  const [vaultMsg, setVaultMsg] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: "restore" | "delete"; item: QuarantineItem } | null>(null);
   const locale = resolveLocale(pref);
   const t = useMemo(() => messages[locale], [locale]);
   const state: StateKey = scanning ? "scan" : appState?.state ?? "warn";
@@ -128,18 +134,62 @@ export default function App() {
     }
   }, [settings, locale, updateSettings]);
 
+  const refreshVault = useCallback(async () => {
+    try {
+      setVault(await invoke<QuarantineItem[]>("list_quarantine"));
+      setAudit(await invoke<AuditEntry[]>("list_audit", { limit: 15 }));
+    } catch { /* browser dev */ }
+  }, []);
+  useEffect(() => { if (tab === "quarantine") void refreshVault(); }, [tab, refreshVault]);
+
   const runClean = async () => {
     if (!report) return;
     try {
       const c = await invoke<CleanReport>("clean_findings", {
         ids: report.findings.map((f) => f.id), dryRun: false,
       });
-      setCleanMsg(fmt(t.scanReal.cleanResult, { unhidden: c.unhidden, skipped: c.skipped }));
+      setCleanMsg(fmt(t.scanReal.cleanResult, { unhidden: c.unhidden, quarantined: c.quarantined, skipped: c.skipped }));
+      setReport((prev) => prev ? { ...prev, findings: prev.findings.filter((f) => f.verdict === "hati_hati" && f.action !== "unhide") } : prev);
       void refreshState();
     } catch (e) {
       setScanError(fmt(t.scanReal.error, { message: String(e) }));
     }
   };
+  const quarantineOne = async (f: Finding) => {
+    try {
+      await invoke("quarantine_finding", { id: f.id });
+      setReport((prev) => prev ? { ...prev, findings: prev.findings.filter((x) => x.id !== f.id) } : prev);
+      setCleanMsg(fmt(t.scanReal.quarantinedItem, { name: f.name }));
+      void refreshState(); void refreshVault();
+    } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+  };
+  const vaultAction = async () => {
+    if (!confirm) return;
+    const { kind, item } = confirm;
+    setConfirm(null);
+    try {
+      if (kind === "restore") {
+        const out = await invoke<{ restored_path: string; renamed: boolean }>(
+          "restore_quarantine", { id: item.id });
+        setVaultMsg(fmt(out.renamed ? t.quarantine.restoredRenamed : t.quarantine.restored,
+          { name: item.name, path: out.restored_path }));
+      } else {
+        await invoke("delete_quarantine", { id: item.id });
+        setVaultMsg(fmt(t.quarantine.deleted, { name: item.name }));
+      }
+      void refreshVault(); void refreshState();
+    } catch (e) { setVaultMsg(fmt(t.quarantine.error, { message: String(e) })); }
+  };
+  const exportAudit = async () => {
+    try {
+      const path = await invoke<string>("export_audit");
+      setVaultMsg(fmt(t.quarantine.exportDone, { path }));
+      void refreshVault();
+    } catch (e) { setVaultMsg(fmt(t.quarantine.error, { message: String(e) })); }
+  };
+  const fmtDate = (unix: number) =>
+    new Intl.DateTimeFormat(locale === "id" ? "id-ID" : "en-GB",
+      { dateStyle: "medium", timeStyle: "short" }).format(new Date(unix * 1000));
   const reasonText = (code: string) => {
     const key = code.replace("reason.", "") as keyof typeof t.reason;
     return t.reason[key] ?? code;
@@ -174,7 +224,7 @@ export default function App() {
     status: fmt(t.state[state].status, vars),
     threat: fmt(t.state[state].threat, vars),
   };
-  const badgeCount = last ? last.danger_count + last.caution_count : 0;
+  const badgeCount = appState?.quarantine_count ?? vault.length;
   const filledSegments = progress ? Math.min(24, Math.floor(progress.scanned_files / 25) % 25) : 0;
 
   const findingsTable = report && report.findings.length > 0 && (
@@ -185,7 +235,11 @@ export default function App() {
           <tr key={f.id}><td><b>{f.name}</b><br /><small>{f.path}</small></td>
             <td>{reasonText(f.reason_code)}</td>
             <td className={f.verdict === "berbahaya" ? "red" : "amber"}>
-              <b>{t.scanReal.verdict[f.verdict]}</b></td></tr>
+              <b>{t.scanReal.verdict[f.verdict]}</b>
+              {f.verdict === "hati_hati" && f.action !== "unhide" && !f.is_dir && (<>
+                <br /><button className="btn sm" onClick={() => void quarantineOne(f)}>
+                  <BtnIcon name="lock" />{t.scanReal.quarantineItem}</button></>)}
+            </td></tr>
         ))}
       </tbody></table></div>
   );
@@ -366,9 +420,56 @@ export default function App() {
 
         {tab === "quarantine" && (<>
           <h1>{t.quarantine.title}</h1><p className="sub">{t.quarantine.sub}</p>
-          {report && report.findings.length > 0 ? findingsTable
-            : <div className="alert warn"><div className="ic"><LampIcon state="warn" /></div>
-                <div><p>{t.quarantine.empty}</p></div></div>}
+          {confirm && (
+            <div className="alert warn">
+              <div className="ic"><LampIcon state="warn" /></div>
+              <div>
+                <b>{fmt(confirm.kind === "restore" ? t.quarantine.confirmRestore : t.quarantine.confirmDelete,
+                  { name: confirm.item.name })}</b>
+                <div className="actions" style={{ marginTop: 8 }}>
+                  <button className={confirm.kind === "delete" ? "btn danger" : "btn primary"}
+                    onClick={() => void vaultAction()}>{t.quarantine.confirmYes}</button>
+                  <button className="btn" onClick={() => setConfirm(null)}>{t.quarantine.confirmNo}</button>
+                </div>
+              </div>
+            </div>)}
+          {vaultMsg && <p className="note">{vaultMsg}</p>}
+          {vault.length === 0
+            ? <div className="alert ok"><div className="ic"><LampIcon state="ok" /></div>
+                <div><p>{t.quarantine.empty}</p></div></div>
+            : <div className="tblwrap"><table>
+                <thead><tr><th>{t.quarantine.colFile}</th><th>{t.quarantine.colSource}</th>
+                  <th>{t.quarantine.colDate}</th><th>{t.quarantine.colVerdict}</th>
+                  <th>{t.quarantine.colAction}</th></tr></thead>
+                <tbody>
+                  {vault.map((item) => (
+                    <tr key={item.id}>
+                      <td><b>{item.name}</b><br /><small>{reasonText(item.reason_code)}</small></td>
+                      <td><small>{item.original_path}</small></td>
+                      <td>{fmtDate(item.quarantined_at_unix)}</td>
+                      <td className={item.verdict === "berbahaya" ? "red" : "amber"}>
+                        <b>{t.scanReal.verdict[item.verdict as Verdict] ?? item.verdict}</b></td>
+                      <td><span className="actions">
+                        <button className="btn sm" onClick={() => setConfirm({ kind: "restore", item })}>
+                          {t.actions.restore}</button>
+                        <button className="btn sm" onClick={() => setConfirm({ kind: "delete", item })}>
+                          {t.actions.delete}</button>
+                      </span></td>
+                    </tr>))}
+                </tbody></table></div>}
+          <fieldset><legend>{t.quarantine.auditLegend}</legend>
+            {audit.length === 0
+              ? <div className="chk"><span className="tx"><small>{t.quarantine.auditEmpty}</small></span></div>
+              : audit.map((e, i) => (
+                <div className="chk" key={`${e.ts_unix}-${i}`}>
+                  <span className="tx"><b>{t.auditEvent[e.event as keyof typeof t.auditEvent] ?? e.event}</b>
+                    <small>{String(e.detail.name ?? e.detail.root ?? e.detail.path ?? "")}</small></span>
+                  <span className="st">{fmtDate(e.ts_unix)}</span>
+                </div>))}
+            <div className="actions" style={{ marginTop: 8 }}>
+              <button className="btn" onClick={() => void exportAudit()}>{t.actions.exportLog}</button>
+            </div>
+          </fieldset>
         </>)}
 
         {tab === "office" && (<>

@@ -1,11 +1,14 @@
 // Scanner API surface is ahead of the UI wiring (Phase 3+ consume the
 // rest); dead-code lints would flag the not-yet-used parts.
 #[allow(dead_code)]
+mod quarantine;
+#[allow(dead_code)]
 mod scanner;
 mod state;
 mod usb;
 
-use scanner::{BuiltinHashes, CleanReport, Finding, Progress, ScanReport};
+use quarantine::{AuditEntry, AuditLog, QuarantineItem, RestoreOutcome, Vault};
+use scanner::{BuiltinHashes, CleanReport, Finding, Progress, ScanReport, Verdict};
 use state::{derive_state, PersistedState, ProtectionState, Settings};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -27,6 +30,8 @@ struct AppState {
     last_findings: Mutex<HashMap<String, Finding>>,
     scanning: AtomicBool,
     cancel: AtomicBool,
+    /// App data dir: quarantine vault + audit log live here.
+    data_dir: Mutex<Option<PathBuf>>,
 }
 
 impl AppState {
@@ -37,6 +42,7 @@ impl AppState {
             last_findings: Mutex::new(HashMap::new()),
             scanning: AtomicBool::new(false),
             cancel: AtomicBool::new(false),
+            data_dir: Mutex::new(None),
         }
     }
     fn save(&self) {
@@ -44,6 +50,27 @@ impl AppState {
             if let Some(path) = path.as_ref() {
                 let _ = p.save(path);
             }
+        }
+    }
+    fn vault(&self) -> Result<Vault, String> {
+        let dir = self
+            .data_dir
+            .lock()
+            .map_err(|e| e.to_string())?
+            .clone()
+            .ok_or("app data dir not ready")?;
+        Vault::open(dir.join("quarantine")).map_err(|e| e.to_string())
+    }
+    fn audit(&self) -> Option<AuditLog> {
+        self.data_dir
+            .lock()
+            .ok()
+            .and_then(|d| d.clone())
+            .map(|d| AuditLog::open(d.join("audit.jsonl")))
+    }
+    fn audit_log(&self, event: &str, detail: serde_json::Value) {
+        if let Some(log) = self.audit() {
+            log.append(event, detail);
         }
     }
     fn protection(&self) -> (ProtectionState, &'static str) {
@@ -63,6 +90,7 @@ struct AppStateView {
     state: ProtectionState,
     state_reason: String,
     scanning: bool,
+    quarantine_count: usize,
 }
 
 fn view(state: &AppState) -> AppStateView {
@@ -74,6 +102,7 @@ fn view(state: &AppState) -> AppStateView {
         state: protection,
         state_reason: reason.to_string(),
         scanning: state.scanning.load(Ordering::Relaxed),
+        quarantine_count: state.vault().map(|v| v.count()).unwrap_or(0),
     }
 }
 
@@ -148,6 +177,14 @@ fn update_settings(
     app: AppHandle,
     state: State<'_, Arc<AppState>>,
 ) -> AppStateView {
+    state.audit_log(
+        "settings_changed",
+        serde_json::json!({
+            "language": settings.language,
+            "usb_protection": settings.usb_protection,
+            "usb_mode": format!("{:?}", settings.usb_mode).to_lowercase(),
+        }),
+    );
     state.persisted.lock().unwrap().settings = settings;
     state.save();
     emit_state(&app);
@@ -232,6 +269,17 @@ fn run_scan(
             cleaned_unhidden: 0,
         });
     }
+    state.audit_log(
+        "scan_finished",
+        serde_json::json!({
+            "kind": kind,
+            "root": report.root,
+            "scanned_files": report.scanned_files,
+            "danger": report.danger_count,
+            "caution": report.caution_count,
+            "cancelled": report.cancelled,
+        }),
+    );
     state.save();
     state.scanning.store(false, Ordering::Relaxed);
     emit_state(app);
@@ -304,20 +352,182 @@ fn clean_findings(
         .values()
         .cloned()
         .collect();
-    let report = scanner::clean_findings(&findings, &ids, dry_run);
-    if !dry_run && report.unhidden > 0 {
-        let mut p = state.persisted.lock().unwrap();
-        if let Some(last) = p.last_scan.as_mut() {
-            last.cleaned_unhidden += report.unhidden;
-            // Unhidden originals were caution findings; danger findings
-            // stay until the Phase 3 quarantine vault exists.
-            last.caution_count = last.caution_count.saturating_sub(report.unhidden);
+    let source = state
+        .persisted
+        .lock()
+        .map_err(|e| e.to_string())?
+        .last_scan
+        .as_ref()
+        .map(|l| l.root.clone())
+        .unwrap_or_default();
+    let vault = state.vault()?;
+    let report = quarantine::clean_with_vault(
+        &findings,
+        &ids,
+        dry_run,
+        &source,
+        &vault,
+        &mut scanner::clear_hidden_system,
+    );
+    if !dry_run && (report.unhidden > 0 || report.quarantined > 0) {
+        // Handled findings leave the pending set so a second clean
+        // never re-acts on files that are already gone/unhidden.
+        let handled: std::collections::HashSet<&str> = report
+            .changes
+            .iter()
+            .filter(|c| c.result == "unhidden" || c.result == "quarantined")
+            .map(|c| c.id.as_str())
+            .collect();
+        state
+            .last_findings
+            .lock()
+            .unwrap()
+            .retain(|id, _| !handled.contains(id.as_str()));
+        {
+            let mut p = state.persisted.lock().unwrap();
+            if let Some(last) = p.last_scan.as_mut() {
+                last.cleaned_unhidden += report.unhidden;
+                // Danger quarantined -> Bad can finally clear.
+                last.danger_count = last.danger_count.saturating_sub(report.quarantined);
+                last.caution_count = last.caution_count.saturating_sub(report.unhidden);
+            }
         }
-        drop(p);
+        state.audit_log(
+            "clean",
+            serde_json::json!({
+                "unhidden": report.unhidden,
+                "quarantined": report.quarantined,
+                "skipped": report.skipped,
+            }),
+        );
         state.save();
         emit_state(&app);
     }
     Ok(report)
+}
+
+/// Per-item quarantine for a caution finding (user's explicit choice).
+#[tauri::command]
+fn quarantine_finding(
+    id: String,
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<QuarantineItem, String> {
+    let finding = state
+        .last_findings
+        .lock()
+        .map_err(|e| e.to_string())?
+        .get(&id)
+        .cloned()
+        .ok_or("finding not found")?;
+    let source = state
+        .persisted
+        .lock()
+        .map_err(|e| e.to_string())?
+        .last_scan
+        .as_ref()
+        .map(|l| l.root.clone())
+        .unwrap_or_default();
+    let item = state
+        .vault()?
+        .isolate(&finding, &source)
+        .map_err(|e| e.to_string())?;
+    state.last_findings.lock().unwrap().remove(&id);
+    {
+        let mut p = state.persisted.lock().unwrap();
+        if let Some(last) = p.last_scan.as_mut() {
+            match finding.verdict {
+                Verdict::Berbahaya => {
+                    last.danger_count = last.danger_count.saturating_sub(1)
+                }
+                Verdict::HatiHati => {
+                    last.caution_count = last.caution_count.saturating_sub(1)
+                }
+                Verdict::Aman => {}
+            }
+        }
+    }
+    state.audit_log(
+        "quarantine",
+        serde_json::json!({"name": item.name, "id": item.id, "path": item.original_path}),
+    );
+    state.save();
+    emit_state(&app);
+    Ok(item)
+}
+
+#[tauri::command]
+fn list_quarantine(state: State<'_, Arc<AppState>>) -> Result<Vec<QuarantineItem>, String> {
+    let mut items = state.vault()?.list();
+    items.sort_by_key(|a| std::cmp::Reverse(a.quarantined_at_unix));
+    Ok(items)
+}
+
+#[tauri::command]
+fn restore_quarantine(
+    id: String,
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<RestoreOutcome, String> {
+    let outcome = state
+        .vault()?
+        .restore(&id)
+        .map_err(|e| e.to_string())?;
+    state.audit_log(
+        "quarantine_restore",
+        serde_json::json!({"id": id, "restored_path": outcome.restored_path, "renamed": outcome.renamed}),
+    );
+    emit_state(&app);
+    Ok(outcome)
+}
+
+#[tauri::command]
+fn delete_quarantine(
+    id: String,
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+) -> Result<QuarantineItem, String> {
+    let item = state
+        .vault()?
+        .delete(&id)
+        .map_err(|e| e.to_string())?;
+    state.audit_log(
+        "quarantine_delete",
+        serde_json::json!({"id": item.id, "name": item.name, "path": item.original_path}),
+    );
+    emit_state(&app);
+    Ok(item)
+}
+
+#[tauri::command]
+fn list_audit(
+    limit: usize,
+    state: State<'_, Arc<AppState>>,
+) -> Result<Vec<AuditEntry>, String> {
+    Ok(state
+        .audit()
+        .map(|log| log.read_last(limit.min(200)))
+        .unwrap_or_default())
+}
+
+/// Export audit CSV to Downloads (no dialog plugin); returns the path.
+#[tauri::command]
+fn export_audit(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<String, String> {
+    let log = state.audit().ok_or("app data dir not ready")?;
+    let dir = app
+        .path()
+        .download_dir()
+        .map_err(|e| e.to_string())?;
+    let dest = dir.join(format!(
+        "jagapc-audit-{}.csv",
+        quarantine::format_utc(quarantine::now_unix()).replace([' ', ':'], "-")
+    ));
+    let rows = log.export_csv(&dest).map_err(|e| e.to_string())?;
+    state.audit_log(
+        "audit_export",
+        serde_json::json!({"path": dest.to_string_lossy(), "rows": rows}),
+    );
+    Ok(dest.to_string_lossy().into_owned())
 }
 
 /// USB insertion watch: poll removable drives every 2s; on a new drive
@@ -373,7 +583,13 @@ pub fn run() {
             scan_path,
             scan_quick,
             scan_usb,
-            clean_findings
+            clean_findings,
+            quarantine_finding,
+            list_quarantine,
+            restore_quarantine,
+            delete_quarantine,
+            list_audit,
+            export_audit
         ])
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app);
@@ -385,6 +601,9 @@ pub fn run() {
                 let path = dir.join("state.json");
                 *state.persisted.lock().unwrap() = PersistedState::load(&path);
                 *state.config_path.lock().unwrap() = Some(path);
+            }
+            if let Ok(dir) = app.path().app_data_dir() {
+                *state.data_dir.lock().unwrap() = Some(dir);
             }
             let (protection, _) = state.protection();
             let lang = state.persisted.lock().unwrap().settings.language.clone();

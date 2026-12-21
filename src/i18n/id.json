@@ -118,7 +118,20 @@
     "srcUsb": "Flashdisk E:\\ · hari ini 10.02 · terdeteksi mesin ClamAV",
     "srcApk": "Unduhan · kemarin · pencuri kode OTP",
     "srcMacro": "Email · 3 hari lalu · makro mencurigakan",
-    "empty": "Belum ada temuan dari scan terakhir. Brankas karantina (isolasi + kembalikan + hapus) menyusul di tahap berikutnya; untuk sekarang temuan berbahaya hanya dilaporkan dan file tersembunyi bisa dimunculkan lagi."
+    "empty": "Brankas karantina kosong. File berbahaya yang dibersihkan akan dikunci di sini dan bisa dikembalikan kapan saja.",
+    "colDate": "Tanggal",
+    "colVerdict": "Status",
+    "confirmRestore": "Kembalikan {name} ke lokasi asalnya? File akan bisa jalan lagi.",
+    "confirmDelete": "Hapus {name} permanen dari karantina? Tindakan ini tidak bisa dibatalkan.",
+    "confirmYes": "Ya, Lanjutkan",
+    "confirmNo": "Batal",
+    "restored": "{name} dikembalikan ke {path}.",
+    "restoredRenamed": "Lokasi asal sudah terisi, {name} dikembalikan sebagai {path}.",
+    "deleted": "{name} dihapus permanen dari karantina.",
+    "error": "Gagal: {message}",
+    "auditLegend": "Catatan Terakhir",
+    "auditEmpty": "Belum ada catatan.",
+    "exportDone": "Catatan diekspor ke {path}."
   },
   "office": {
     "title": "Kantor — 12 PC",
@@ -181,7 +194,7 @@
     "colReason": "Alasan",
     "colVerdict": "Status",
     "cleanRestore": "Bersihkan & Pulihkan",
-    "cleanResult": "{unhidden} file dimunculkan lagi · {skipped} menunggu karantina (tahap berikutnya)",
+    "cleanResult": "{unhidden} file dimunculkan lagi · {quarantined} masuk karantina · {skipped} menunggu keputusanmu",
     "error": "Scan gagal: {message}",
     "verdict": {
       "aman": "AMAN",
@@ -194,7 +207,9 @@
     "currentPath": "Sedang memeriksa {path}",
     "cancelled": "Scan dibatalkan — hasil sebagian di bawah ini.",
     "cancel": "Batalkan Scan",
-    "lastScan": "Scan terakhir: {root} · {files} file · {danger} berbahaya · {caution} hati-hati"
+    "lastScan": "Scan terakhir: {root} · {files} file · {danger} berbahaya · {caution} hati-hati",
+    "quarantineItem": "Karantina",
+    "quarantinedItem": "{name} masuk karantina."
   },
   "reason": {
     "hashKnownBad": "Sidik jari file cocok dengan virus yang dikenal",
@@ -226,5 +241,14 @@
     "ignore": "Abaikan",
     "noDrive": "Tidak ada flashdisk terdeteksi. Colok dulu, lalu coba lagi.",
     "chooseDrive": "Pilih flashdisk"
+  },
+  "auditEvent": {
+    "scan_finished": "Scan selesai",
+    "clean": "Bersihkan & pulihkan",
+    "quarantine": "Masuk karantina",
+    "quarantine_restore": "Dikembalikan dari karantina",
+    "quarantine_delete": "Dihapus dari karantina",
+    "settings_changed": "Pengaturan diubah",
+    "audit_export": "Catatan diekspor"
   }
 }
