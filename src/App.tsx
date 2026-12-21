@@ -1160,7 +1160,8 @@ export default function App() {
               <b>{modal === "trusted" ? t.modal.trustedTitle
                 : modal === "findings" ? t.modal.findingsTitle
                 : modal === "changelog" ? t.modal.changelogTitle : t.about.title}</b>
-              <button className="btn sm" onClick={() => setModal(null)}>{t.modal.close}</button>
+              <button className="modalx" aria-label={t.modal.close} title={t.modal.close}
+                onClick={() => setModal(null)}>✕</button>
             </div>
             <div className="modalbody">
               {modal === "trusted" && (<>
@@ -1234,6 +1235,8 @@ export default function App() {
                   </div>
                 </div>)}
             </div>
+            {((modal === "trusted" && trusted.length > 0) ||
+              (modal === "findings" && report && report.findings.length > 0)) && (
             <div className="modalfoot">
               {modal === "trusted" && trusted.length > 0 && (
                 <button className="btn danger" onClick={() => setRevokeAllConfirm(true)}>
@@ -1243,9 +1246,7 @@ export default function App() {
                   <BtnIcon name="broom" />{t.scanReal.cleanRestore}</button>
                 <button className="btn" onClick={() => void copyScanLog()}>{t.scanReal.copyLog}</button>
               </>)}
-              <span style={{ flex: 1 }} />
-              <button className="btn primary" onClick={() => setModal(null)}>{t.modal.close}</button>
-            </div>
+            </div>)}
           </div>
         </div>
       )}
