@@ -11,11 +11,15 @@ signed signature-pack and app-update downloads.
 
 ## Status
 
-Phase 0 (this scaffold): Tauri v2 + React + TypeScript + Vite, locked
-classic UI shell with the four states (Aman / Ada Virus / Perlu
-Perhatian / Sedang Scan), i18n scaffold, CI + release workflows.
-Scanner core lands in Phase 1 — see [PLAN.md](PLAN.md) for the full
-phase plan and [DESIGN.md](DESIGN.md) for the locked design.
+Phase 1 (v0.2.0): scanner core in Rust — symlink-safe walker, local
+rules (shortcut worm + autorun.inf, hidden/system abuse, double
+extensions, script droppers, temp/recycle executables, document-name
+masquerade, unknown executable/archive), Aman/Hati-hati/Berbahaya
+verdicts with i18n reason codes, SHA-256 hash-lookup stub (EICAR test
+vector; signed pack lands Phase 4), unhide/restore with dry-run.
+Scan tab runs real scans via Tauri commands. See [PLAN.md](PLAN.md)
+for the full phase plan and [DESIGN.md](DESIGN.md) for the locked
+classic design.
 
 ## Stack
 
@@ -55,7 +59,7 @@ npm run tauri build  # Windows NSIS installer (on Windows)
 ## Phases
 
 0. Scaffold + CI + icons ✅ (this)
-1. Scanner core: walk, local rules, unhide/restore, synthetic-fixture tests
+1. Scanner core: walk, local rules, unhide/restore, synthetic-fixture tests ✅
 2. UI shell wired to real state, tray + USB watch, i18n complete
 3. Quarantine vault + history/audit export
 4. Signature pack pipeline (ClamAV hashes, signing, publish)

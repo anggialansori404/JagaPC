@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { LanguagePref, loadPref, messages, resolveLocale, savePref } from "./i18n";
 import { BtnIcon, LampIcon } from "./icons";
 
@@ -8,16 +9,62 @@ const STATES: StateKey[] = ["ok", "bad", "warn", "scan"];
 const TABS: Tab[] = ["home", "scan", "quarantine", "office", "settings"];
 const DOT: Record<StateKey, string> = { ok: "#16A34A", bad: "#DC2626", warn: "#F59E0B", scan: "#0284C7" };
 
+type Verdict = "aman" | "hati_hati" | "berbahaya";
+interface Finding {
+  id: string; path: string; name: string; is_dir: boolean; size: number;
+  verdict: Verdict; rule_id: string; reason_code: string; action: string;
+  hidden: boolean; system: boolean; sha256: string | null;
+}
+interface ScanReport {
+  root: string; scanned_files: number; scanned_dirs: number; skipped: number;
+  findings: Finding[]; danger_count: number; caution_count: number;
+}
+interface CleanReport { dry_run: boolean; unhidden: number; skipped: number; changes: unknown[] }
+const fmt = (tpl: string, vars: Record<string, string | number>) =>
+  tpl.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
+
 export default function App() {
   const [pref, setPref] = useState<LanguagePref>(() => loadPref());
   const [tab, setTab] = useState<Tab>("home");
   const [state, setState] = useState<StateKey>("ok");
+  const [scanPath, setScanPath] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [report, setReport] = useState<ScanReport | null>(null);
+  const [scanError, setScanError] = useState<string | null>(null);
+  const [cleanMsg, setCleanMsg] = useState<string | null>(null);
   const locale = resolveLocale(pref);
   const t = useMemo(() => messages[locale], [locale]);
   const s = t.state[state];
 
   useEffect(() => { document.documentElement.lang = locale; document.title = t.app.title; }, [locale, t]);
   const changePref = (p: LanguagePref) => { setPref(p); savePref(p); };
+
+  const runScan = async () => {
+    if (!scanPath.trim() || scanning) return;
+    setScanning(true); setScanError(null); setCleanMsg(null);
+    try {
+      const r = await invoke<ScanReport>("scan_path", { path: scanPath.trim() });
+      setReport(r);
+      setState(r.danger_count > 0 ? "bad" : r.caution_count > 0 ? "warn" : "ok");
+    } catch (e) {
+      setScanError(fmt(t.scanReal.error, { message: String(e) }));
+    } finally { setScanning(false); }
+  };
+  const runClean = async () => {
+    if (!report) return;
+    try {
+      const c = await invoke<CleanReport>("clean_findings", {
+        ids: report.findings.map((f) => f.id), dryRun: false,
+      });
+      setCleanMsg(fmt(t.scanReal.cleanResult, { unhidden: c.unhidden, skipped: c.skipped }));
+    } catch (e) {
+      setScanError(fmt(t.scanReal.error, { message: String(e) }));
+    }
+  };
+  const reasonText = (code: string) => {
+    const key = code.replace("reason.", "") as keyof typeof t.reason;
+    return t.reason[key] ?? code;
+  };
 
   const findings = (
     <div className="tblwrap"><table>
@@ -104,15 +151,44 @@ export default function App() {
         </>)}
 
         {tab === "scan" && (<>
-          <div className={`alert ${state}`}><div className="ic"><LampIcon state={state} /></div>
-            <div><b>{s.alertTitle}</b><p>{s.alertBody}</p></div></div>
-          <div className="progress">{Array.from({ length: 24 }, (_, i) => <i key={i} className={i >= 16 ? "off" : ""} />)}</div>
-          <p className="sub">{t.scan.progress}</p>{findings}
-          <div className="actions">
-            <button className="btn primary"><BtnIcon name="usb" />{t.actions.scanUsb}</button>
-            <button className="btn"><BtnIcon name="pc" />{t.actions.scanQuick}</button>
-            <button className="btn"><BtnIcon name="stop" />{t.actions.stop}</button>
-          </div>
+          <fieldset><legend>{t.scanReal.legend}</legend>
+            <div className="chk"><span className="tx"><b>{t.scanReal.pathLabel}</b></span>
+              <span className="st"><span className="actions">
+                <input className="pathinput" value={scanPath} placeholder={t.scanReal.pathPlaceholder}
+                  onChange={(e) => setScanPath(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter") runScan(); }} />
+                <button className="btn primary" disabled={scanning || !scanPath.trim()} onClick={runScan}>
+                  <BtnIcon name="usb" />{scanning ? t.scanReal.scanning : t.scanReal.scanNow}
+                </button>
+              </span></span></div>
+          </fieldset>
+          {scanError && <div className="alert bad"><div className="ic"><LampIcon state="bad" /></div>
+            <div><b>{scanError}</b></div></div>}
+          {report && (<>
+            <p className="sub">{fmt(t.scanReal.summary, {
+              files: report.scanned_files, danger: report.danger_count, caution: report.caution_count,
+            })}</p>
+            {report.findings.length === 0
+              ? <div className="alert ok"><div className="ic"><LampIcon state="ok" /></div>
+                  <div><b>{t.scanReal.noFindings}</b></div></div>
+              : <div className="tblwrap"><table>
+                  <thead><tr><th>{t.scanReal.colFile}</th><th>{t.scanReal.colReason}</th><th>{t.scanReal.colVerdict}</th></tr></thead>
+                  <tbody>
+                    {report.findings.map((f) => (
+                      <tr key={f.id}><td><b>{f.name}</b><br /><small>{f.path}</small></td>
+                        <td>{reasonText(f.reason_code)}</td>
+                        <td className={f.verdict === "berbahaya" ? "red" : "amber"}>
+                          <b>{t.scanReal.verdict[f.verdict]}</b></td></tr>
+                    ))}
+                  </tbody></table></div>}
+            {report.findings.length > 0 && (
+              <div className="actions">
+                <button className="btn danger" onClick={runClean}>
+                  <BtnIcon name="broom" />{t.scanReal.cleanRestore}
+                </button>
+              </div>)}
+            {cleanMsg && <p className="note">{cleanMsg}</p>}
+          </>)}
         </>)}
 
         {tab === "quarantine" && (<>

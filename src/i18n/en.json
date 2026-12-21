@@ -161,5 +161,38 @@
     "legend": "To Do",
     "updateDb": "Update virus database",
     "updateDbSub": "Small download, about 2 MB"
+  },
+  "scanReal": {
+    "legend": "Scan Folder / Drive",
+    "pathLabel": "Location to scan",
+    "pathPlaceholder": "Example: E:\\ or C:\\Users\\Name\\Downloads",
+    "scanNow": "Scan Now",
+    "scanning": "Scanning…",
+    "summary": "{files} files scanned · {danger} dangerous · {caution} caution",
+    "noFindings": "No findings. This folder is clean.",
+    "colFile": "File",
+    "colReason": "Reason",
+    "colVerdict": "Status",
+    "cleanRestore": "Clean & Restore",
+    "cleanResult": "{unhidden} files restored · {skipped} awaiting quarantine (next phase)",
+    "error": "Scan failed: {message}",
+    "verdict": {
+      "aman": "SAFE",
+      "hati_hati": "CAUTION",
+      "berbahaya": "DANGEROUS"
+    }
+  },
+  "reason": {
+    "hashKnownBad": "File fingerprint matches a known virus",
+    "shortcutWorm": "Virus shortcut — the real folder is hidden",
+    "autorunLaunch": "autorun.inf launches a program when the drive is plugged in",
+    "autorunPresent": "autorun.inf present at drive root",
+    "hiddenOriginal": "Your real file was hidden by a virus — it can be restored",
+    "doubleExtension": "Deceptive double extension, e.g. invoice.pdf.exe",
+    "scriptDropper": "Dangerous script in a download/temp location",
+    "execMasquerade": "Program disguised as a document in a temp folder",
+    "execInTemp": "Program running from a temp folder",
+    "docNameExecutable": "Program using a document name — careful, this is not a document",
+    "unknownExecutable": "Caution: this program/archive is not recognized yet"
   }
 }

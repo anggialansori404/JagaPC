@@ -96,7 +96,7 @@ free of libclamav code. Client stays proprietary.
 | Phase | Deliverable | Est. focused days |
 |---|---|---|
 | 0 | Repo scaffold (Tauri v2 + React), CI Windows build, icon B wired | 1–2 | ✅ done 21 Dec 2026: private repo anggialansori404/JagaPC, classic shell + 4 states, i18n id/en scaffold, CI (frontend/i18n, Rust, Windows NSIS) + release workflow |
-| 1 | Scanner core: walk, local rules, unhide/restore, unit tests with synthetic fixtures | 5–7 |
+| 1 | Scanner core: walk, local rules, unhide/restore, unit tests with synthetic fixtures | 5–7 | ✅ done 21 Dec 2026: scanner module (walker, shortcut-worm/autorun/double-ext/script-dropper/temp-exec/doc-name/unknown rules, verdicts + i18n reason codes, SHA-256 hash stub w/ EICAR, unhide/restore dry-run+apply), scan_path/clean_findings commands, Scan tab wired to real results, 10 unit tests, v0.2.0 |
 | 2 | UI shell per DESIGN.md (classic locked): Beranda, Scan, Karantina, Kantor, Pengaturan; tray + USB watch; i18n id/en, follow-system + manual picker | 5–6 |
 | 3 | Quarantine vault + history/audit export | 2–3 |
 | 4 | Signature pack pipeline: ClamAV hash extraction, signing, publish; client pack update + matching | 3–4 |

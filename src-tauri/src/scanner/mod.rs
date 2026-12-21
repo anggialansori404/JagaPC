@@ -1,0 +1,935 @@
+//! Phase 1 scanner core: directory walk, local detection rules,
+//! unhide/restore, and a hash-lookup stub ready for the Phase 4
+//! signature pack. No cloud, no uploads — everything on-device.
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+
+/// EICAR anti-malware test file SHA-256 (standard test vector).
+pub const EICAR_SHA256: &str = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f";
+/// The canonical 68-byte EICAR test string (harmless, industry standard).
+pub const EICAR_STRING: &str =
+    r"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
+
+const HASH_MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Aman,
+    HatiHati,
+    Berbahaya,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Action {
+    None,
+    Unhide,
+    QuarantineLater,
+    Review,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Finding {
+    pub id: String,
+    pub path: String,
+    pub name: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub verdict: Verdict,
+    pub rule_id: String,
+    /// i18n key under `reason.*` in id.json / en.json.
+    pub reason_code: String,
+    pub action: Action,
+    pub hidden: bool,
+    pub system: bool,
+    pub sha256: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ScanReport {
+    pub root: String,
+    pub scanned_files: u64,
+    pub scanned_dirs: u64,
+    pub skipped: u64,
+    pub findings: Vec<Finding>,
+    pub danger_count: u64,
+    pub caution_count: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Progress {
+    pub scanned_files: u64,
+    pub scanned_dirs: u64,
+    pub findings: u64,
+}
+
+/// Hash lookup abstraction — Phase 4 swaps the builtin set for the
+/// signed ClamAV-derived pack without touching the scanner.
+pub trait HashLookup {
+    fn lookup(&self, sha256_hex: &str) -> Option<&'static str>;
+}
+
+pub struct BuiltinHashes {
+    set: HashMap<&'static str, &'static str>,
+}
+
+impl Default for BuiltinHashes {
+    fn default() -> Self {
+        let mut set = HashMap::new();
+        set.insert(EICAR_SHA256, "EICAR-Test-File");
+        Self { set }
+    }
+}
+
+impl HashLookup for BuiltinHashes {
+    fn lookup(&self, sha256_hex: &str) -> Option<&'static str> {
+        self.set.get(sha256_hex).copied()
+    }
+}
+
+pub fn sha256_file(path: &Path) -> io::Result<String> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Attrs {
+    pub hidden: bool,
+    pub system: bool,
+}
+
+#[cfg(windows)]
+pub fn file_attrs(path: &Path) -> Attrs {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
+    const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
+    match fs::symlink_metadata(path) {
+        Ok(m) => {
+            let a = m.file_attributes();
+            Attrs {
+                hidden: a & FILE_ATTRIBUTE_HIDDEN != 0,
+                system: a & FILE_ATTRIBUTE_SYSTEM != 0,
+            }
+        }
+        Err(_) => Attrs::default(),
+    }
+}
+
+/// Non-Windows fallback (tests / dev): dotfiles count as hidden,
+/// system attribute does not exist.
+#[cfg(not(windows))]
+pub fn file_attrs(path: &Path) -> Attrs {
+    let hidden = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| n.starts_with('.') && n.len() > 1)
+        .unwrap_or(false);
+    Attrs {
+        hidden,
+        system: false,
+    }
+}
+
+/// Clear hidden+system attributes. Returns true if a change was made.
+#[cfg(windows)]
+pub fn clear_hidden_system(path: &Path) -> io::Result<bool> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileAttributesW, SetFileAttributesW, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL,
+        FILE_ATTRIBUTE_SYSTEM,
+    };
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let current = GetFileAttributesW(wide.as_ptr());
+        if current == u32::MAX {
+            return Err(io::Error::last_os_error());
+        }
+        let cleared = current & !(FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM);
+        if cleared == current {
+            return Ok(false);
+        }
+        let next = if cleared == 0 {
+            FILE_ATTRIBUTE_NORMAL
+        } else {
+            cleared
+        };
+        if SetFileAttributesW(wide.as_ptr(), next) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(true)
+    }
+}
+
+#[cfg(not(windows))]
+pub fn clear_hidden_system(_path: &Path) -> io::Result<bool> {
+    // No hidden/system attributes off Windows; dotfile renaming is
+    // deliberately NOT done (would break user files on dev machines).
+    Ok(false)
+}
+
+struct Entry {
+    path: PathBuf,
+    name: String,
+    is_dir: bool,
+    size: u64,
+    attrs: Attrs,
+}
+
+fn ext_of(name: &str) -> String {
+    Path::new(name)
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+}
+
+fn stem_of(name: &str) -> String {
+    Path::new(name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or(name)
+        .to_ascii_lowercase()
+}
+
+const DOC_EXTS: &[&str] = &[
+    "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "jpg", "jpeg", "png", "gif", "txt", "mp3",
+    "mp4", "zip",
+];
+const EXEC_EXTS: &[&str] = &["exe", "com", "msi", "dll", "scr", "cpl", "jar", "apk"];
+const SCRIPT_EXTS: &[&str] = &["vbs", "js", "jse", "wsf", "bat", "cmd", "ps1", "hta"];
+const ARCHIVE_EXTS: &[&str] = &["zip", "rar", "7z", "iso", "img", "cab"];
+const DOC_WORDS: &[&str] = &[
+    "invoice", "undangan", "foto", "photo", "dokumen", "document", "laporan", "report", "surat",
+    "bukti", "resi", "gambar", "image", "video", "tugas", "skripsi", "cv", "lamaran",
+];
+
+fn path_has_component(path: &Path, needles: &[&str]) -> bool {
+    path.components().any(|c| {
+        let s = c.as_os_str().to_string_lossy().to_ascii_lowercase();
+        needles.iter().any(|n| s == *n || s.contains(n))
+    })
+}
+
+/// Location checks look at the path relative to the scan root (plus the
+/// root folder's own name, so scanning Downloads itself still counts) —
+/// never at ancestors above the root.
+fn location_path(path: &Path, root: &Path) -> PathBuf {
+    let rel = path.strip_prefix(root).unwrap_or(path);
+    match root.file_name() {
+        Some(name) => Path::new(name).join(rel),
+        None => rel.to_path_buf(),
+    }
+}
+
+fn is_risky_location(path: &Path) -> bool {
+    path_has_component(
+        path,
+        &[
+            "downloads",
+            "download",
+            "temp",
+            "tmp",
+            "appdata",
+            "$recycle.bin",
+            "recycler",
+            "startup",
+            "public",
+        ],
+    )
+}
+
+fn is_recycle_or_temp(path: &Path) -> bool {
+    path_has_component(path, &["$recycle.bin", "recycler", "temp", "tmp"])
+}
+
+fn finding_id(path: &Path, rule_id: &str) -> String {
+    let mut h = Sha256::new();
+    h.update(path.to_string_lossy().as_bytes());
+    h.update(b"|");
+    h.update(rule_id.as_bytes());
+    format!("{:x}", h.finalize())[..16].to_string()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_finding(
+    e: &Entry,
+    verdict: Verdict,
+    rule_id: &str,
+    reason_code: &str,
+    action: Action,
+    sha256: Option<String>,
+) -> Finding {
+    Finding {
+        id: finding_id(&e.path, rule_id),
+        path: e.path.to_string_lossy().into_owned(),
+        name: e.name.clone(),
+        is_dir: e.is_dir,
+        size: e.size,
+        verdict,
+        rule_id: rule_id.to_string(),
+        reason_code: reason_code.to_string(),
+        action,
+        hidden: e.attrs.hidden,
+        system: e.attrs.system,
+        sha256,
+    }
+}
+
+fn evaluate_dir(
+    entries: &[Entry],
+    scan_root: &Path,
+    is_scan_root: bool,
+    hashes: &dyn HashLookup,
+    out: &mut Vec<Finding>,
+) {
+    // Sibling index for shortcut-worm mirroring.
+    let hidden_names: HashSet<String> = entries
+        .iter()
+        .filter(|e| e.attrs.hidden)
+        .flat_map(|e| {
+            [
+                e.name.to_ascii_lowercase(),
+                stem_of(&e.name),
+                e.name.trim_start_matches('.').to_ascii_lowercase(),
+            ]
+        })
+        .collect();
+    let lnk_count = entries.iter().filter(|e| ext_of(&e.name) == "lnk").count();
+    let hidden_count = entries.iter().filter(|e| e.attrs.hidden).count();
+    let worm_pattern = lnk_count >= 3 && hidden_count >= 1;
+
+    for e in entries {
+        let ext = ext_of(&e.name);
+        let lower = e.name.to_ascii_lowercase();
+        let mut flagged = false;
+
+        // Hash lookup for risky / reasonably-sized files.
+        let mut sha: Option<String> = None;
+        if !e.is_dir
+            && e.size <= HASH_MAX_BYTES
+            && (EXEC_EXTS.contains(&ext.as_str())
+                || SCRIPT_EXTS.contains(&ext.as_str())
+                || ARCHIVE_EXTS.contains(&ext.as_str())
+                || ext == "lnk"
+                || ext == "com")
+        {
+            if let Ok(h) = sha256_file(&e.path) {
+                if hashes.lookup(&h).is_some() {
+                    out.push(make_finding(
+                        e,
+                        Verdict::Berbahaya,
+                        "hash_known_bad",
+                        "reason.hashKnownBad",
+                        Action::QuarantineLater,
+                        Some(h.clone()),
+                    ));
+                    flagged = true;
+                }
+                sha = Some(h);
+            }
+        }
+        // EICAR can hide under any extension; hash small files too when
+        // the name hints at a test/dropped file.
+        if !flagged && !e.is_dir && e.size <= 4096 && lower.contains("eicar") {
+            if let Some(h) = sha256_file(&e.path)
+                .ok()
+                .filter(|h| hashes.lookup(h).is_some())
+            {
+                out.push(make_finding(
+                    e,
+                    Verdict::Berbahaya,
+                    "hash_known_bad",
+                    "reason.hashKnownBad",
+                    Action::QuarantineLater,
+                    Some(h),
+                ));
+                flagged = true;
+            }
+        }
+
+        // Shortcut worm: .lnk mirroring a hidden original.
+        if ext == "lnk" {
+            let stem = stem_of(&e.name);
+            if hidden_names.contains(&stem) || worm_pattern {
+                out.push(make_finding(
+                    e,
+                    Verdict::Berbahaya,
+                    "shortcut_worm",
+                    "reason.shortcutWorm",
+                    Action::QuarantineLater,
+                    sha.clone(),
+                ));
+                flagged = true;
+            }
+        }
+
+        // autorun.inf pointing at an executable (drive/scan root).
+        if lower == "autorun.inf" && is_scan_root {
+            let content = fs::read_to_string(&e.path)
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            let launches = ["open=", "shellexecute=", "shell\\open\\command="]
+                .iter()
+                .any(|k| content.contains(k))
+                && [".exe", ".bat", ".cmd", ".vbs", ".scr", ".com"]
+                    .iter()
+                    .any(|x| content.contains(x));
+            out.push(make_finding(
+                e,
+                if launches {
+                    Verdict::Berbahaya
+                } else {
+                    Verdict::HatiHati
+                },
+                "autorun_inf",
+                if launches {
+                    "reason.autorunLaunch"
+                } else {
+                    "reason.autorunPresent"
+                },
+                Action::QuarantineLater,
+                sha.clone(),
+            ));
+            flagged = true;
+        }
+
+        // Hidden original (mirrored or hidden+system abuse): recoverable.
+        if e.attrs.hidden && (e.attrs.system || worm_pattern || lnk_count > 0) {
+            let mirrored = entries.iter().any(|o| {
+                ext_of(&o.name) == "lnk"
+                    && (stem_of(&o.name) == lower
+                        || stem_of(&o.name) == stem_of(&e.name)
+                        || stem_of(&o.name) == lower.trim_start_matches('.'))
+            });
+            if mirrored || e.attrs.system {
+                out.push(make_finding(
+                    e,
+                    Verdict::HatiHati,
+                    "hidden_original",
+                    "reason.hiddenOriginal",
+                    Action::Unhide,
+                    sha.clone(),
+                ));
+                flagged = true;
+            }
+        }
+
+        if !e.is_dir {
+            // Double extension: invoice.pdf.exe
+            let parts: Vec<&str> = lower.split('.').collect();
+            if parts.len() >= 3 {
+                let penult = parts[parts.len() - 2];
+                if DOC_EXTS.contains(&penult)
+                    && (EXEC_EXTS.contains(&ext.as_str()) || SCRIPT_EXTS.contains(&ext.as_str()))
+                {
+                    out.push(make_finding(
+                        e,
+                        Verdict::Berbahaya,
+                        "double_extension",
+                        "reason.doubleExtension",
+                        Action::QuarantineLater,
+                        sha.clone(),
+                    ));
+                    flagged = true;
+                }
+            }
+
+            // Script droppers in user-writable locations.
+            if SCRIPT_EXTS.contains(&ext.as_str())
+                && is_risky_location(&location_path(&e.path, scan_root))
+            {
+                out.push(make_finding(
+                    e,
+                    Verdict::Berbahaya,
+                    "script_dropper",
+                    "reason.scriptDropper",
+                    Action::QuarantineLater,
+                    sha.clone(),
+                ));
+                flagged = true;
+            }
+
+            // Executable in recycle bin / temp.
+            if EXEC_EXTS.contains(&ext.as_str())
+                && is_recycle_or_temp(&location_path(&e.path, scan_root))
+            {
+                let doc_like = DOC_WORDS.iter().any(|w| lower.contains(w));
+                out.push(make_finding(
+                    e,
+                    if doc_like {
+                        Verdict::Berbahaya
+                    } else {
+                        Verdict::HatiHati
+                    },
+                    "exec_in_temp",
+                    if doc_like {
+                        "reason.execMasquerade"
+                    } else {
+                        "reason.execInTemp"
+                    },
+                    Action::QuarantineLater,
+                    sha.clone(),
+                ));
+                flagged = true;
+            } else if EXEC_EXTS.contains(&ext.as_str())
+                && DOC_WORDS.iter().any(|w| lower.contains(w))
+            {
+                // Document-named executable elsewhere: name/icon mismatch.
+                out.push(make_finding(
+                    e,
+                    Verdict::HatiHati,
+                    "doc_name_executable",
+                    "reason.docNameExecutable",
+                    Action::Review,
+                    sha.clone(),
+                ));
+                flagged = true;
+            }
+
+            // Unknown executable/archive: honest "belum dikenal".
+            if !flagged
+                && (EXEC_EXTS.contains(&ext.as_str()) || ARCHIVE_EXTS.contains(&ext.as_str()))
+            {
+                out.push(make_finding(
+                    e,
+                    Verdict::HatiHati,
+                    "unknown_executable",
+                    "reason.unknownExecutable",
+                    Action::Review,
+                    sha.clone(),
+                ));
+            }
+        }
+    }
+}
+
+/// Scan a file or directory tree. Symlinks are never followed;
+/// unreadable entries are counted as skipped, never fatal.
+pub fn scan_path(
+    root: &Path,
+    hashes: &dyn HashLookup,
+    progress: &mut dyn FnMut(Progress),
+) -> io::Result<ScanReport> {
+    let meta = fs::symlink_metadata(root)?;
+    let mut report = ScanReport {
+        root: root.to_string_lossy().into_owned(),
+        ..Default::default()
+    };
+
+    if !meta.is_dir() {
+        let entry = Entry {
+            path: root.to_path_buf(),
+            name: root
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            is_dir: false,
+            size: meta.len(),
+            attrs: file_attrs(root),
+        };
+        report.scanned_files = 1;
+        evaluate_dir(&[entry], root, true, hashes, &mut report.findings);
+        finish(&mut report);
+        return Ok(report);
+    }
+
+    let mut stack: Vec<(PathBuf, bool)> = vec![(root.to_path_buf(), true)];
+    while let Some((dir, is_root)) = stack.pop() {
+        let read = match fs::read_dir(&dir) {
+            Ok(r) => r,
+            Err(_) => {
+                report.skipped += 1;
+                continue;
+            }
+        };
+        let mut entries: Vec<Entry> = Vec::new();
+        for item in read {
+            let item = match item {
+                Ok(i) => i,
+                Err(_) => {
+                    report.skipped += 1;
+                    continue;
+                }
+            };
+            let path = item.path();
+            let md = match fs::symlink_metadata(&path) {
+                Ok(m) => m,
+                Err(_) => {
+                    report.skipped += 1;
+                    continue;
+                }
+            };
+            if md.file_type().is_symlink() {
+                report.skipped += 1;
+                continue;
+            }
+            let is_dir = md.is_dir();
+            if is_dir {
+                report.scanned_dirs += 1;
+                stack.push((path.clone(), false));
+            } else {
+                report.scanned_files += 1;
+            }
+            entries.push(Entry {
+                name: item.file_name().to_string_lossy().into_owned(),
+                path,
+                is_dir,
+                size: if is_dir { 0 } else { md.len() },
+                attrs: file_attrs(&item.path()),
+            });
+        }
+        evaluate_dir(&entries, root, is_root, hashes, &mut report.findings);
+        progress(Progress {
+            scanned_files: report.scanned_files,
+            scanned_dirs: report.scanned_dirs,
+            findings: report.findings.len() as u64,
+        });
+    }
+    finish(&mut report);
+    Ok(report)
+}
+
+fn finish(report: &mut ScanReport) {
+    report.danger_count = report
+        .findings
+        .iter()
+        .filter(|f| f.verdict == Verdict::Berbahaya)
+        .count() as u64;
+    report.caution_count = report
+        .findings
+        .iter()
+        .filter(|f| f.verdict == Verdict::HatiHati)
+        .count() as u64;
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CleanChange {
+    pub id: String,
+    pub path: String,
+    pub action: Action,
+    /// "would_unhide" | "unhidden" | "skipped_quarantine_phase3" | "error"
+    pub result: String,
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct CleanReport {
+    pub dry_run: bool,
+    pub changes: Vec<CleanChange>,
+    pub unhidden: u64,
+    pub skipped: u64,
+}
+
+/// Clean selected findings. Phase 1 only performs unhide/restore;
+/// quarantine-bound findings are reported as skipped (Phase 3 vault).
+/// The attribute-clearing step is injectable for cross-platform tests.
+pub fn clean_findings_with(
+    findings: &[Finding],
+    ids: &[String],
+    dry_run: bool,
+    clear: &mut dyn FnMut(&Path) -> io::Result<bool>,
+) -> CleanReport {
+    let wanted: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
+    let mut report = CleanReport {
+        dry_run,
+        ..Default::default()
+    };
+    for f in findings.iter().filter(|f| wanted.contains(f.id.as_str())) {
+        match f.action {
+            Action::Unhide => {
+                if dry_run {
+                    report.changes.push(CleanChange {
+                        id: f.id.clone(),
+                        path: f.path.clone(),
+                        action: f.action,
+                        result: "would_unhide".into(),
+                        detail: None,
+                    });
+                } else {
+                    match clear(Path::new(&f.path)) {
+                        Ok(_) => {
+                            report.unhidden += 1;
+                            report.changes.push(CleanChange {
+                                id: f.id.clone(),
+                                path: f.path.clone(),
+                                action: f.action,
+                                result: "unhidden".into(),
+                                detail: None,
+                            });
+                        }
+                        Err(e) => {
+                            report.skipped += 1;
+                            report.changes.push(CleanChange {
+                                id: f.id.clone(),
+                                path: f.path.clone(),
+                                action: f.action,
+                                result: "error".into(),
+                                detail: Some(e.to_string()),
+                            });
+                        }
+                    }
+                }
+            }
+            _ => {
+                report.skipped += 1;
+                report.changes.push(CleanChange {
+                    id: f.id.clone(),
+                    path: f.path.clone(),
+                    action: f.action,
+                    result: "skipped_quarantine_phase3".into(),
+                    detail: None,
+                });
+            }
+        }
+    }
+    report
+}
+
+pub fn clean_findings(findings: &[Finding], ids: &[String], dry_run: bool) -> CleanReport {
+    clean_findings_with(findings, ids, dry_run, &mut clear_hidden_system)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+        let dir =
+            std::env::temp_dir().join(format!("jagapc-test-{}-{}-{}", std::process::id(), tag, n));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn write(dir: &Path, name: &str, content: &str) {
+        let p = dir.join(name);
+        if let Some(parent) = p.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::write(p, content).unwrap();
+    }
+
+    fn scan(dir: &Path) -> ScanReport {
+        scan_path(dir, &BuiltinHashes::default(), &mut |_| {}).unwrap()
+    }
+
+    fn rules(report: &ScanReport) -> Vec<&str> {
+        report.findings.iter().map(|f| f.rule_id.as_str()).collect()
+    }
+
+    #[test]
+    fn eicar_hash_vector() {
+        let mut h = Sha256::new();
+        h.update(EICAR_STRING.as_bytes());
+        assert_eq!(format!("{:x}", h.finalize()), EICAR_SHA256);
+        assert_eq!(
+            BuiltinHashes::default().lookup(EICAR_SHA256),
+            Some("EICAR-Test-File")
+        );
+    }
+
+    #[test]
+    fn eicar_file_detected_by_hash() {
+        let dir = temp_dir("eicar");
+        write(&dir, "eicar.com", EICAR_STRING);
+        let report = scan(&dir);
+        assert!(
+            rules(&report).contains(&"hash_known_bad"),
+            "{:?}",
+            rules(&report)
+        );
+        assert_eq!(report.danger_count, 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shortcut_worm_fixture() {
+        // Synthetic worm layout, NO payload: hidden originals (dotfile
+        // stands in for hidden attr off Windows) + mirroring .lnk files
+        // + autorun.inf launching an exe.
+        let dir = temp_dir("worm");
+        write(&dir, ".Dokumen/laporan.xlsx", "data");
+        write(&dir, ".Foto/keluarga.jpg", "data");
+        write(&dir, ".Laporan/anggaran.xlsx", "data");
+        write(&dir, "Dokumen.lnk", "shortcut");
+        write(&dir, "Foto.lnk", "shortcut");
+        write(&dir, "Laporan.lnk", "shortcut");
+        write(&dir, "autorun.inf", "[autorun]\nopen=update_flash.exe\n");
+        let report = scan(&dir);
+        let r = rules(&report);
+        assert_eq!(
+            r.iter().filter(|x| **x == "shortcut_worm").count(),
+            3,
+            "{r:?}"
+        );
+        assert!(r.contains(&"autorun_inf"), "{r:?}");
+        assert_eq!(
+            r.iter().filter(|x| **x == "hidden_original").count(),
+            3,
+            "{r:?}"
+        );
+        // Every hidden original is recoverable via unhide action.
+        assert!(report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "hidden_original")
+            .all(|f| f.action == Action::Unhide));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn double_extension_detected() {
+        let dir = temp_dir("double");
+        write(&dir, "invoice.pdf.exe", "MZ");
+        write(&dir, "Undangan_Nikah.jpg.scr", "MZ");
+        let report = scan(&dir);
+        assert_eq!(
+            rules(&report)
+                .iter()
+                .filter(|x| **x == "double_extension")
+                .count(),
+            2
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn script_dropper_in_downloads() {
+        let dir = temp_dir("dropper");
+        write(&dir, "Downloads/cek_resi.vbs", "msgbox 1");
+        write(&dir, "Downloads/update.ps1", "echo hi");
+        // Same script in a project folder is not a dropper finding.
+        write(&dir, "project/build.bat", "echo build");
+        let report = scan(&dir);
+        assert_eq!(
+            rules(&report)
+                .iter()
+                .filter(|x| **x == "script_dropper")
+                .count(),
+            2,
+            "{:?}",
+            rules(&report)
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exec_in_temp_masquerade() {
+        let dir = temp_dir("temp");
+        write(&dir, "Temp/foto_keluarga.exe", "MZ");
+        write(&dir, "Temp/helper.exe", "MZ");
+        let report = scan(&dir);
+        let temp_findings: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|f| f.rule_id == "exec_in_temp")
+            .collect();
+        assert_eq!(temp_findings.len(), 2);
+        assert!(temp_findings
+            .iter()
+            .any(|f| f.verdict == Verdict::Berbahaya));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn clean_folder_zero_false_positives() {
+        let dir = temp_dir("clean");
+        write(&dir, "Dokumen/laporan.xlsx", "data");
+        write(&dir, "Dokumen/surat.pdf", "data");
+        write(&dir, "Foto/keluarga.jpg", "data");
+        write(&dir, "musik.mp3", "data");
+        write(&dir, "catatan.txt", "data");
+        write(&dir, "project/build.bat", "echo build");
+        let report = scan(&dir);
+        assert!(report.findings.is_empty(), "{:?}", report.findings);
+        assert_eq!(report.scanned_files, 6);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unknown_executable_is_caution_not_safe() {
+        let dir = temp_dir("unknown");
+        write(&dir, "setup_tool.exe", "MZ");
+        write(&dir, "arsip.zip", "PK");
+        let report = scan(&dir);
+        assert_eq!(report.caution_count, 2);
+        assert!(report
+            .findings
+            .iter()
+            .all(|f| f.rule_id == "unknown_executable" && f.sha256.is_some()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unhide_dry_run_and_apply() {
+        let dir = temp_dir("unhide");
+        write(&dir, ".Dokumen/laporan.xlsx", "data");
+        write(&dir, "Dokumen.lnk", "shortcut");
+        let report = scan(&dir);
+        let ids: Vec<String> = report.findings.iter().map(|f| f.id.clone()).collect();
+
+        // Dry run changes nothing.
+        let mut calls = 0;
+        let dry = clean_findings_with(&report.findings, &ids, true, &mut |_| {
+            calls += 1;
+            Ok(true)
+        });
+        assert_eq!(calls, 0);
+        assert!(dry.changes.iter().any(|c| c.result == "would_unhide"));
+        assert!(dry
+            .changes
+            .iter()
+            .any(|c| c.result == "skipped_quarantine_phase3"));
+
+        // Apply: unhide runs, quarantine-bound findings skipped.
+        let mut cleared: Vec<PathBuf> = Vec::new();
+        let applied = clean_findings_with(&report.findings, &ids, false, &mut |p| {
+            cleared.push(p.to_path_buf());
+            Ok(true)
+        });
+        assert_eq!(applied.unhidden, 1);
+        assert_eq!(cleared.len(), 1);
+        assert!(cleared[0].ends_with(".Dokumen"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn walker_skips_symlinks_and_counts() {
+        let dir = temp_dir("walk");
+        write(&dir, "a/b/c.txt", "data");
+        write(&dir, "a/d.txt", "data");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.join("a"), dir.join("loop")).unwrap();
+        let mut progress_calls = 0;
+        let report = scan_path(&dir, &BuiltinHashes::default(), &mut |_| {
+            progress_calls += 1
+        })
+        .unwrap();
+        assert_eq!(report.scanned_files, 2);
+        assert!(progress_calls >= 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
