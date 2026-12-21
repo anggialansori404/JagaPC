@@ -60,6 +60,8 @@ Windows Defender stays the main antivirus.*
 
 **Panduan beta: [docs/BETA.md](docs/BETA.md)** — cara install, yang
 diuji, cara lapor bug, batasan, privasi.
+**Catatan perubahan: [CHANGELOG.md](CHANGELOG.md)** — juga bisa
+dibuka di dalam aplikasi lewat menu Bantuan → Catatan Perubahan.
 
 Unduh `JagaPC_debug_x64-setup.exe` dari
 [prerelease `debug`](https://github.com/anggialansori404/JagaPC/releases/download/debug/JagaPC_debug_x64-setup.exe)

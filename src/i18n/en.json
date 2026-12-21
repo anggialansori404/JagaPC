@@ -21,7 +21,8 @@
     "copyLog": "Copy Scan Log",
     "settings": "Settings",
     "betaGuide": "Beta Guide",
-    "about": "About JagaPC"
+    "about": "About JagaPC",
+    "changelog": "Changelog"
   },
   "tabs": {
     "home": "Home",
@@ -381,7 +382,8 @@
     "viewList": "View List",
     "revokeAll": "Revoke All",
     "revokeAllConfirm": "Revoke trust for {count} files? They will be checked again on the next scan.",
-    "noResults": "Nothing matches the search."
+    "noResults": "Nothing matches the search.",
+    "changelogTitle": "Changelog"
   },
   "about": {
     "title": "About JagaPC",
@@ -392,6 +394,8 @@
     "engineMissing": "ClamAV engine: not installed",
     "secondLayer": "Second-layer antivirus for USB and downloads. Windows Defender stays the primary antivirus.",
     "copyright": "© 2026 Anggi Al Ansori · JagaPC",
-    "repo": "GitHub Repository"
+    "repo": "GitHub Repository",
+    "changelog": "View Changelog",
+    "changelogNote": "The changelog is written in Indonesian."
   }
 }

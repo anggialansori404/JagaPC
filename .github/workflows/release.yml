@@ -58,7 +58,7 @@ jobs:
           New-Item -ItemType Directory -Force dist-installer | Out-Null
           Copy-Item $installer.FullName "dist-installer/JagaPC_${version}_x64-setup.exe"
           Copy-Item $sig "dist-installer/JagaPC_${version}_x64-setup.exe.sig"
-          python scripts/make_latest_json.py --version $version --sig-file $sig --url "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/JagaPC_${version}_x64-setup.exe" --notes "JagaPC $version" --out dist-installer/latest.json
+          python scripts/make_latest_json.py --version $version --sig-file $sig --url "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}/JagaPC_${version}_x64-setup.exe" --notes-from-changelog CHANGELOG.md --out dist-installer/latest.json
           Get-ChildItem dist-installer | ForEach-Object { "$($_.Name)  $($_.Length) bytes" }
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

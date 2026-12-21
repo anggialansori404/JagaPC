@@ -104,7 +104,7 @@ jobs:
           New-Item -ItemType Directory -Force dist-installer | Out-Null
           Copy-Item $installer.FullName "dist-installer/JagaPC_debug_x64-setup.exe"
           Copy-Item $sig "dist-installer/JagaPC_debug_x64-setup.exe.sig"
-          python scripts/make_latest_json.py --version $env:DEBUG_VERSION --sig-file $sig --url "https://github.com/${{ github.repository }}/releases/download/debug/JagaPC_debug_x64-setup.exe" --notes "JagaPC $env:DEBUG_VERSION (debug channel)" --out dist-installer/latest.json
+          python scripts/make_latest_json.py --version $env:DEBUG_VERSION --sig-file $sig --url "https://github.com/${{ github.repository }}/releases/download/debug/JagaPC_debug_x64-setup.exe" --notes-from-changelog CHANGELOG.md --out dist-installer/latest.json
           Get-ChildItem dist-installer | ForEach-Object { "$($_.Name)  $($_.Length) bytes" }
       - uses: actions/upload-artifact@v4
         with:

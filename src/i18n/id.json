@@ -21,7 +21,8 @@
     "copyLog": "Salin Log Scan",
     "settings": "Pengaturan",
     "betaGuide": "Panduan Beta",
-    "about": "Tentang JagaPC"
+    "about": "Tentang JagaPC",
+    "changelog": "Catatan Perubahan"
   },
   "tabs": {
     "home": "Beranda",
@@ -381,7 +382,8 @@
     "viewList": "Lihat Daftar",
     "revokeAll": "Cabut Semua",
     "revokeAllConfirm": "Cabut kepercayaan {count} file? File itu akan diperiksa lagi pada scan berikutnya.",
-    "noResults": "Tidak ada yang cocok dengan pencarian."
+    "noResults": "Tidak ada yang cocok dengan pencarian.",
+    "changelogTitle": "Catatan Perubahan"
   },
   "about": {
     "title": "Tentang JagaPC",
@@ -392,6 +394,8 @@
     "engineMissing": "Mesin ClamAV: belum terpasang",
     "secondLayer": "Antivirus lapisan kedua untuk USB dan unduhan. Windows Defender tetap antivirus utama.",
     "copyright": "© 2026 Anggi Al Ansori · JagaPC",
-    "repo": "Repositori GitHub"
+    "repo": "Repositori GitHub",
+    "changelog": "Lihat Changelog",
+    "changelogNote": "Catatan perubahan ditulis dalam Bahasa Indonesia."
   }
 }

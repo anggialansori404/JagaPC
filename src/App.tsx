@@ -1,9 +1,10 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { exit } from "@tauri-apps/plugin-process";
 import { LanguagePref, loadPref, messages, resolveLocale, savePref } from "./i18n";
 import { BtnIcon, LampIcon } from "./icons";
+import changelogMd from "../CHANGELOG.md?raw";
 
 type Tab = "home" | "scan" | "quarantine" | "settings";
 type StateKey = "ok" | "bad" | "warn" | "scan";
@@ -119,7 +120,7 @@ export default function App() {
   const [trustMsg, setTrustMsg] = useState<string | null>(null);
   const [trustAllConfirm, setTrustAllConfirm] = useState<Finding[] | null>(null);
   const [logMsg, setLogMsg] = useState<string | null>(null);
-  const [modal, setModal] = useState<null | "trusted" | "findings" | "about">(null);
+  const [modal, setModal] = useState<null | "trusted" | "findings" | "about" | "changelog">(null);
   const [menuOpen, setMenuOpen] = useState<null | "file" | "scan" | "tools" | "help">(null);
   const [trustSearch, setTrustSearch] = useState("");
   const [findingSearch, setFindingSearch] = useState("");
@@ -726,6 +727,7 @@ export default function App() {
           ]],
           ["help", t.menu.help, [
             [t.menu.betaGuide, () => void openExternal("https://github.com/anggialansori404/JagaPC/blob/main/docs/BETA.md")],
+            [t.menu.changelog, () => setModal("changelog")],
             [t.menu.about, () => setModal("about")],
           ]],
         ] as Array<[typeof menuOpen, string, Array<[string, () => void]>]>).map(([key, label, items]) => (
@@ -1156,7 +1158,8 @@ export default function App() {
           <div className="modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <div className="modalhead">
               <b>{modal === "trusted" ? t.modal.trustedTitle
-                : modal === "findings" ? t.modal.findingsTitle : t.about.title}</b>
+                : modal === "findings" ? t.modal.findingsTitle
+                : modal === "changelog" ? t.modal.changelogTitle : t.about.title}</b>
               <button className="btn sm" onClick={() => setModal(null)}>{t.modal.close}</button>
             </div>
             <div className="modalbody">
@@ -1200,6 +1203,11 @@ export default function App() {
                 {cleanMsg && <p className="note">{cleanMsg}</p>}
                 {logMsg && <p className="note">{logMsg}</p>}
               </>)}
+              {modal === "changelog" && (
+                <div className="changelog">
+                  <p className="sub">{t.about.changelogNote}</p>
+                  <ChangelogView md={changelogMd} />
+                </div>)}
               {modal === "about" && (
                 <div className="aboutbox">
                   <div className="plate" style={{ width: 64, height: 64, fontSize: 38, margin: "4px auto 10px" }}>
@@ -1219,6 +1227,8 @@ export default function App() {
                     : t.about.engineMissing}</small></span></div>
                   <p className="sub" style={{ textAlign: "center", marginTop: 12 }}>{t.about.copyright}</p>
                   <div className="actions" style={{ justifyContent: "center" }}>
+                    <button className="btn" onClick={() => setModal("changelog")}>
+                      {t.about.changelog}</button>
                     <button className="btn" onClick={() => void openExternal("https://github.com/anggialansori404/JagaPC")}>
                       {t.about.repo}</button>
                   </div>
@@ -1247,4 +1257,34 @@ export default function App() {
       </div>
     </div>
   );
+}
+
+// Minimal renderer for the bundled CHANGELOG.md (headings, bullets,
+// paragraphs). Content ships with the app; no network involved.
+function ChangelogView({ md }: { md: string }) {
+  const blocks: ReactNode[] = [];
+  let bullets: string[] = [];
+  let para: string[] = [];
+  const flush = (key: string) => {
+    if (bullets.length) {
+      blocks.push(<ul key={`u${key}`}>{bullets.map((b, i) => <li key={i}>{b}</li>)}</ul>);
+      bullets = [];
+    }
+    if (para.length) {
+      blocks.push(<p key={`p${key}`}>{para.join(" ")}</p>);
+      para = [];
+    }
+  };
+  md.split("\n").forEach((raw, i) => {
+    const line = raw.trim();
+    if (line.startsWith("## ")) { flush(`${i}`); blocks.push(<h2 key={i}>{line.slice(3)}</h2>); }
+    else if (line.startsWith("### ")) { flush(`${i}`); blocks.push(<h3 key={i}>{line.slice(4)}</h3>); }
+    else if (line.startsWith("# ")) { flush(`${i}`); }
+    else if (line.startsWith("- ")) { if (para.length) flush(`${i}`); bullets.push(line.slice(2)); }
+    else if (!line) { flush(`${i}`); }
+    else if (bullets.length) { bullets[bullets.length - 1] += ` ${line}`; }
+    else { para.push(line); }
+  });
+  flush("end");
+  return <>{blocks}</>;
 }
