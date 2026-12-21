@@ -11,6 +11,7 @@ mod publisher;
 mod quarantine;
 #[allow(dead_code)]
 mod scan_cache;
+#[allow(dead_code)]
 mod scanner;
 mod sigpack;
 mod state;
