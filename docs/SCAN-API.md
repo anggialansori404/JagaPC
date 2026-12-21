@@ -94,3 +94,11 @@ counted in `known_publisher`.
   allocates a console of its own. Danger verdicts are also written to
   JagaPC's audit log (`cli_danger`), so blocks show in the GUI
   history (Karantina → Catatan Terakhir).
+
+
+## TOCTOU note for integrators
+
+A verdict is bound to the file content at scan time (findings carry
+`sha256`). If the source file changes between scan and copy, rescan
+before landing it — JagaPC's own quarantine action re-hashes and
+aborts plainly on mismatch, and copy gates should do the same.

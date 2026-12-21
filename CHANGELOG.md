@@ -2,10 +2,21 @@
 
 Semua perubahan penting JagaPC dicatat di sini, yang terbaru di atas.
 Versi dasar naik hanya pada tonggak penting; build debug dibedakan
-dengan nomor run, misalnya 0.6.2-debug.26. Di dalam aplikasi, build
+dengan nomor run, misalnya 0.7.0-debug.53. Di dalam aplikasi, build
 debug otomatis menambahkan bagian teratas berisi versi, commit, dan
 daftar perubahan build tersebut (dihasilkan CI dari riwayat commit);
 file ini sendiri tetap catatan tonggak yang dikurasi manual.
+
+## [0.7.0] - 2026-12-21
+
+### Ditambah
+- Penguatan keamanan (hardening): catatan audit kini berantai hash
+  (tamper-evident) — perubahan di luar JagaPC terdeteksi dan
+  diperingatkan di aplikasi.
+- File di karantina kini terenkripsi (ChaCha20-Poly1305) dengan
+  kunci per instalasi; file karantina lama tetap bisa dikembalikan.
+- Pemeriksaan ulang sebelum karantina: file yang berubah sejak
+  di-scan tidak jadi dikarantina, diminta scan ulang.
 
 ## [0.6.2] - 2026-12-21
 

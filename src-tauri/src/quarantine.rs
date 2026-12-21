@@ -252,6 +252,23 @@ impl Vault {
             ));
         }
         let sha = sha256_file(original)?;
+        // TOCTOU guard: if the scan recorded a hash, the file on
+        // disk must still be exactly that file. A swapped/changed
+        // file aborts plainly — rescan decides its new verdict.
+        if let Some(expected) = &finding.sha256 {
+            if !expected.eq_ignore_ascii_case(&sha) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "file changed since it was scanned; nothing was quarantined — please scan again",
+                ));
+            }
+        }
+        if finding.size > 0 && meta.len() != finding.size {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "file changed since it was scanned; nothing was quarantined — please scan again",
+            ));
+        }
         let mut items = self.list();
 
         // Randomized non-executable vault name, collision-free.
@@ -861,6 +878,24 @@ mod tests {
         assert!(vault.restore(&item2.id).is_err());
         assert!(vp.exists(), "vault copy kept after failed restore");
         assert!(!file.exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn toctou_changed_file_aborts_quarantine() {
+        let base = temp_dir("toctou");
+        let file = base.join("swap.exe");
+        fs::write(&file, b"MZ-original").unwrap();
+        let vault = Vault::open(base.join("vault")).unwrap();
+        let mut f = finding(&file, Verdict::Berbahaya);
+        f.sha256 = Some(sha256_file(&file).unwrap());
+        // Attacker/user swaps the file between scan and quarantine.
+        fs::write(&file, b"MZ-swapped-different").unwrap();
+        f.size = fs::metadata(&file).unwrap().len();
+        let err = vault.isolate(&f, "t").unwrap_err();
+        assert!(err.to_string().contains("changed since it was scanned"));
+        assert!(file.exists(), "changed file left untouched");
+        assert_eq!(vault.count(), 0);
         let _ = fs::remove_dir_all(&base);
     }
 

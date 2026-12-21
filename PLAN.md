@@ -3,7 +3,7 @@
 Locked direction 21 Dec 2026. Design: see `DESIGN.md` (classic A Klasik
 Warnet locked, no mascot, shield-J icon locked 21 Dec evening,
 superseding icon B). MVP built Phases 0–6 same day;
-shipping on the debug channel only (0.6.2-debug.N), no versioned
+shipping on the debug channel only (0.7.0-debug.N), no versioned
 release until Sir says so. This plan is the build record + post-MVP list.
 
 ## Positioning (one sentence)
@@ -358,8 +358,10 @@ publisher Windows can vouch for. Fixes:
   `jagapc-scan-log.txt` in Downloads, so Sir can paste it into chat.
 
 ## Versioning rule (Sir, 21 Dec 2026)
-Base version bumps only at milestones/releases, never per fix. The
-debug channel distinguishes builds by run number (0.6.2-debug.N);
+ a major/feature batch bumps
+the minor digit (hardening batch: 0.6.2 -> 0.7.0); fixes only move
+the debug run number. The debug channel distinguishes builds by
+run number (0.7.0-debug.N);
 a string of fixes stays on the same base version until Sir calls a
 milestone. (The publisher-recognition fix briefly bumped to 0.6.3
 and was reverted to 0.6.2 the same day.)
