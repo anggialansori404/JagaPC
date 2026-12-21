@@ -14,7 +14,7 @@ use crate::scanner::{sha256_file, Action, CleanChange, CleanReport, Finding, Ver
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -42,6 +42,10 @@ pub struct QuarantineItem {
     pub source_scan: String,
     /// File name inside the vault dir, e.g. "9f3ac21b77e04d55.jagaq".
     pub vault_file: String,
+    /// True when the vault copy is ChaCha20-Poly1305 encrypted
+    /// (all new entries). False = legacy plain vault copy.
+    #[serde(default)]
+    pub encrypted: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -68,6 +72,99 @@ fn random_id(seed: &str) -> String {
     format!("{:x}", h.finalize())[..16].to_string()
 }
 
+// ---------- Vault encryption (ChaCha20-Poly1305, chunked) ----------
+// Format: magic "JAGAQ1" + 24-byte base nonce, then repeated
+// [u32 LE ciphertext length][ciphertext] over 1 MiB plaintext
+// chunks. Chunk i nonce = base nonce with last 8 bytes XOR i.
+// Per-install 32-byte key in `<vault>/.vault-key` (hex). Other
+// scanners see only ciphertext; a vault file cannot be casually
+// renamed back to .exe and run. Losing the key file makes
+// encrypted items unrestorable — it lives beside the index.
+const VAULT_MAGIC: &[u8; 6] = b"JAGAQ1";
+const CHUNK: usize = 1024 * 1024;
+
+fn chunk_nonce(base: &[u8; 24], i: u64) -> chacha20poly1305::XNonce {
+    let mut n = *base;
+    for (j, b) in i.to_le_bytes().iter().enumerate() {
+        n[16 + j] ^= b;
+    }
+    *chacha20poly1305::XNonce::from_slice(&n)
+}
+
+fn encrypt_stream(
+    key: &[u8; 32],
+    src: &Path,
+    dest: &Path,
+) -> io::Result<()> {
+    use chacha20poly1305::{aead::{Aead, OsRng, rand_core::RngCore}, KeyInit, XChaCha20Poly1305};
+    let cipher = XChaCha20Poly1305::new(key.into());
+    let mut base = [0u8; 24];
+    OsRng.fill_bytes(&mut base);
+    let mut input = fs::File::open(src)?;
+    let mut out = fs::File::create(dest)?;
+    out.write_all(VAULT_MAGIC)?;
+    out.write_all(&base)?;
+    let mut buf = vec![0u8; CHUNK];
+    let mut i: u64 = 0;
+    loop {
+        let mut filled = 0;
+        while filled < CHUNK {
+            let n = input.read(&mut buf[filled..])?;
+            if n == 0 { break; }
+            filled += n;
+        }
+        if filled == 0 { break; }
+        let ct = cipher
+            .encrypt(&chunk_nonce(&base, i), &buf[..filled])
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "vault encryption failed"))?;
+        out.write_all(&(ct.len() as u32).to_le_bytes())?;
+        out.write_all(&ct)?;
+        i += 1;
+        if filled < CHUNK { break; }
+    }
+    out.flush()
+}
+
+/// Decrypt to `dest`; returns SHA-256 hex of the plaintext.
+fn decrypt_stream(key: &[u8; 32], src: &Path, dest: &Path) -> io::Result<String> {
+    use chacha20poly1305::{aead::Aead, KeyInit, XChaCha20Poly1305};
+    use sha2::{Digest, Sha256};
+    let cipher = XChaCha20Poly1305::new(key.into());
+    let mut input = fs::File::open(src)?;
+    let mut header = [0u8; 30];
+    input.read_exact(&mut header)?;
+    if &header[..6] != VAULT_MAGIC {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "vault file format unknown"));
+    }
+    let mut base = [0u8; 24];
+    base.copy_from_slice(&header[6..]);
+    let mut out = fs::File::create(dest)?;
+    let mut hasher = Sha256::new();
+    let mut i: u64 = 0;
+    loop {
+        let mut len_buf = [0u8; 4];
+        match input.read_exact(&mut len_buf) {
+            Ok(()) => {}
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
+            Err(e) => return Err(e),
+        }
+        let len = u32::from_le_bytes(len_buf) as usize;
+        if len > CHUNK + 16 {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "vault chunk too large"));
+        }
+        let mut ct = vec![0u8; len];
+        input.read_exact(&mut ct)?;
+        let pt = cipher
+            .decrypt(&chunk_nonce(&base, i), ct.as_ref())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "vault file damaged or key mismatch; restore aborted"))?;
+        hasher.update(&pt);
+        out.write_all(&pt)?;
+        i += 1;
+    }
+    out.flush()?;
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
 pub struct Vault {
     dir: PathBuf,
 }
@@ -80,6 +177,34 @@ impl Vault {
 
     fn index_path(&self) -> PathBuf {
         self.dir.join("index.json")
+    }
+
+    /// Per-install vault key, created on first use.
+    fn key(&self) -> io::Result<[u8; 32]> {
+        use chacha20poly1305::aead::{rand_core::RngCore, OsRng};
+        let path = self.dir.join(".vault-key");
+        if let Ok(hex) = fs::read_to_string(&path) {
+            let hex = hex.trim();
+            if hex.len() == 64 {
+                let mut key = [0u8; 32];
+                let mut ok = true;
+                for i in 0..32 {
+                    match u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16) {
+                        Ok(b) => key[i] = b,
+                        Err(_) => { ok = false; break; }
+                    }
+                }
+                if ok {
+                    return Ok(key);
+                }
+            }
+        }
+        let mut key = [0u8; 32];
+        OsRng.fill_bytes(&mut key);
+        fs::create_dir_all(&self.dir)?;
+        let hex: String = key.iter().map(|b| format!("{b:02x}")).collect();
+        fs::write(&path, hex)?;
+        Ok(key)
     }
 
     /// Load the metadata index. A corrupt index never crashes the app:
@@ -140,9 +265,15 @@ impl Vault {
             }
         };
 
+        let key = self.key()?;
         let tmp = self.dir.join(format!("{vault_file}.tmp"));
-        fs::copy(original, &tmp)?;
-        let copied_sha = sha256_file(&tmp)?;
+        encrypt_stream(&key, original, &tmp)?;
+        // Prove the encrypted copy decrypts back to the exact bytes
+        // before the original is touched.
+        let probe = self.dir.join(format!("{vault_file}.probe"));
+        let copied_sha = decrypt_stream(&key, &tmp, &probe);
+        let _ = fs::remove_file(&probe);
+        let copied_sha = copied_sha?;
         if copied_sha != sha {
             let _ = fs::remove_file(&tmp);
             return Err(io::Error::new(
@@ -168,6 +299,7 @@ impl Vault {
             quarantined_at_unix: now_unix(),
             source_scan: source_scan.to_string(),
             vault_file,
+            encrypted: true,
         };
         items.push(item.clone());
         if let Err(e) = self.save_index(&items) {
@@ -201,8 +333,18 @@ impl Vault {
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::copy(&vault_path, &target)?;
-        let restored_sha = sha256_file(&target)?;
+        let restored_sha = if item.encrypted {
+            match decrypt_stream(&self.key()?, &vault_path, &target) {
+                Ok(sha) => sha,
+                Err(e) => {
+                    let _ = fs::remove_file(&target);
+                    return Err(e);
+                }
+            }
+        } else {
+            fs::copy(&vault_path, &target)?;
+            sha256_file(&target)?
+        };
         if restored_sha != item.sha256 {
             let _ = fs::remove_file(&target);
             return Err(io::Error::new(
@@ -561,6 +703,9 @@ mod tests {
             .unwrap();
         assert!(!file.exists(), "original must be gone");
         assert!(item.vault_file.ends_with(".jagaq"));
+        assert!(item.encrypted);
+        let vault_bytes = fs::read(base.join("vault").join(&item.vault_file)).unwrap();
+        assert!(!vault_bytes.windows(8).any(|w| w == b"shortcut"), "vault copy must be ciphertext");
         assert_eq!(vault.count(), 1);
         assert_eq!(vault.list()[0].original_path, file.to_string_lossy());
 
@@ -671,6 +816,51 @@ mod tests {
             .all(|c| c.result != "skipped_quarantine_phase3"));
         // User data untouched.
         assert!(usb.join(".Dokumen/laporan.xlsx").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn legacy_plain_vault_entry_still_restores_and_tamper_fails() {
+        let base = temp_dir("legacyvault");
+        let vault_dir = base.join("vault");
+        fs::create_dir_all(&vault_dir).unwrap();
+        // Craft a pre-encryption vault entry by hand.
+        fs::write(vault_dir.join("old1.jagaq"), b"MZ-legacy").unwrap();
+        let item = QuarantineItem {
+            id: "old1".into(),
+            original_path: base.join("old.exe").to_string_lossy().into_owned(),
+            name: "old.exe".into(),
+            size: 9,
+            sha256: sha256_file(&vault_dir.join("old1.jagaq")).unwrap(),
+            verdict: "berbahaya".into(),
+            rule_id: "r".into(),
+            reason_code: "reason.x".into(),
+            quarantined_at_unix: 1,
+            source_scan: "test".into(),
+            vault_file: "old1.jagaq".into(),
+            encrypted: false,
+        };
+        fs::write(
+            vault_dir.join("index.json"),
+            serde_json::to_string(&vec![item]).unwrap(),
+        )
+        .unwrap();
+        let vault = Vault::open(vault_dir).unwrap();
+        vault.restore("old1").unwrap();
+        assert_eq!(fs::read(base.join("old.exe")).unwrap(), b"MZ-legacy".to_vec());
+
+        // Tampered ciphertext: restore must fail, vault copy kept.
+        let file = base.join("evil2.exe");
+        fs::write(&file, b"MZ-secret-payload").unwrap();
+        let item2 = vault.isolate(&finding(&file, Verdict::Berbahaya), "t").unwrap();
+        let vp = base.join("vault").join(&item2.vault_file);
+        let mut bytes = fs::read(&vp).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 0xff;
+        fs::write(&vp, bytes).unwrap();
+        assert!(vault.restore(&item2.id).is_err());
+        assert!(vp.exists(), "vault copy kept after failed restore");
+        assert!(!file.exists());
         let _ = fs::remove_dir_all(&base);
     }
 
