@@ -193,3 +193,5 @@ User never installs ClamAV manually. In Pengaturan: "Mesin scan lengkap
    database download with progress in the UI.
 4. Shows engine + database version and last update in plain Indonesian;
    update/uninstall buttons manage the whole lifecycle.
+
+- Repo: https://github.com/anggialansori404/JagaPC (public since 21 Dec 2026 — private Actions storage quota hit; public = free Actions). Phase 0 pushed f3f716b; CI run 1: frontend/i18n + Rust green, Windows build green, artifact upload blocked by quota while private.
