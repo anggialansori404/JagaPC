@@ -54,6 +54,7 @@ pub struct Finding {
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct ScanReport {
     pub root: String,
+    pub cancelled: bool,
     pub scanned_files: u64,
     pub scanned_dirs: u64,
     pub skipped: u64,
@@ -62,11 +63,12 @@ pub struct ScanReport {
     pub caution_count: u64,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Progress {
     pub scanned_files: u64,
     pub scanned_dirs: u64,
     pub findings: u64,
+    pub current_path: String,
 }
 
 /// Hash lookup abstraction — Phase 4 swaps the builtin set for the
@@ -529,6 +531,70 @@ pub fn scan_path(
     hashes: &dyn HashLookup,
     progress: &mut dyn FnMut(Progress),
 ) -> io::Result<ScanReport> {
+    scan_path_cancellable(
+        root,
+        hashes,
+        progress,
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+}
+
+/// Multi-root scan (quick scan): merges per-root reports. Missing roots
+/// are counted as skipped, never fatal. Stops between roots on cancel.
+pub fn scan_paths(
+    roots: &[PathBuf],
+    hashes: &dyn HashLookup,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &std::sync::atomic::AtomicBool,
+) -> ScanReport {
+    use std::sync::atomic::Ordering;
+    let mut merged = ScanReport {
+        root: roots
+            .iter()
+            .map(|r| r.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(", "),
+        ..Default::default()
+    };
+    let (mut base_files, mut base_dirs, mut base_findings) = (0u64, 0u64, 0u64);
+    for root in roots {
+        if cancel.load(Ordering::Relaxed) {
+            merged.cancelled = true;
+            break;
+        }
+        let mut offset_progress = |p: Progress| {
+            progress(Progress {
+                scanned_files: base_files + p.scanned_files,
+                scanned_dirs: base_dirs + p.scanned_dirs,
+                findings: base_findings + p.findings,
+                current_path: p.current_path,
+            });
+        };
+        match scan_path_cancellable(root, hashes, &mut offset_progress, cancel) {
+            Ok(r) => {
+                merged.scanned_files += r.scanned_files;
+                merged.scanned_dirs += r.scanned_dirs;
+                merged.skipped += r.skipped;
+                merged.cancelled |= r.cancelled;
+                merged.findings.extend(r.findings);
+            }
+            Err(_) => merged.skipped += 1,
+        }
+        base_files = merged.scanned_files;
+        base_dirs = merged.scanned_dirs;
+        base_findings = merged.findings.len() as u64;
+    }
+    finish(&mut merged);
+    merged
+}
+
+pub fn scan_path_cancellable(
+    root: &Path,
+    hashes: &dyn HashLookup,
+    progress: &mut dyn FnMut(Progress),
+    cancel: &std::sync::atomic::AtomicBool,
+) -> io::Result<ScanReport> {
+    use std::sync::atomic::Ordering;
     let meta = fs::symlink_metadata(root)?;
     let mut report = ScanReport {
         root: root.to_string_lossy().into_owned(),
@@ -602,7 +668,12 @@ pub fn scan_path(
             scanned_files: report.scanned_files,
             scanned_dirs: report.scanned_dirs,
             findings: report.findings.len() as u64,
+            current_path: dir.to_string_lossy().into_owned(),
         });
+        if cancel.load(Ordering::Relaxed) {
+            report.cancelled = true;
+            break;
+        }
     }
     finish(&mut report);
     Ok(report)
@@ -913,6 +984,31 @@ mod tests {
         assert_eq!(applied.unhidden, 1);
         assert_eq!(cleared.len(), 1);
         assert!(cleared[0].ends_with(".Dokumen"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn scan_cancel_stops_and_marks_report() {
+        let dir = temp_dir("cancel");
+        for i in 0..20 {
+            write(&dir, &format!("sub{i}/file.txt"), "data");
+        }
+        let cancel = std::sync::atomic::AtomicBool::new(true);
+        let report =
+            scan_path_cancellable(&dir, &BuiltinHashes::default(), &mut |_| {}, &cancel).unwrap();
+        assert!(report.cancelled);
+        assert!(report.scanned_files < 20);
+        // Multi-root merge + missing root skipped.
+        let missing = dir.join("does-not-exist");
+        let merged = scan_paths(
+            &[dir.clone(), missing],
+            &BuiltinHashes::default(),
+            &mut |_| {},
+            &std::sync::atomic::AtomicBool::new(false),
+        );
+        assert_eq!(merged.scanned_files, 20);
+        assert!(merged.skipped >= 1);
+        assert!(!merged.cancelled);
         let _ = fs::remove_dir_all(&dir);
     }
 

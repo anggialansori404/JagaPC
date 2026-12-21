@@ -21,38 +21,38 @@
     "ok": {
       "label": "Aman",
       "lamp": "TERLINDUNGI",
-      "lampSub": "Semua proteksi aktif",
+      "lampSub": "Proteksi USB aktif · scan terakhir bersih",
       "alertTitle": "Tidak ada ancaman ditemukan",
-      "alertBody": "Scan terakhir kemarin bersih. Flashdisk dan unduhan tetap diperiksa otomatis.",
+      "alertBody": "Scan terakhir ({root}) bersih — {files} file diperiksa. Flashdisk baru akan diperiksa begitu dicolok.",
       "status": "Terlindungi",
-      "threat": "3 ancaman diblokir minggu ini"
+      "threat": "Scan terakhir bersih · {files} file"
     },
     "bad": {
       "label": "Ada Virus",
       "lamp": "VIRUS DITEMUKAN",
-      "lampSub": "13 ancaman di flashdisk E:\\",
-      "alertTitle": "Flashdisk E:\\ terinfeksi virus shortcut",
-      "alertBody": "12 shortcut berbahaya dan 1 program asing ditemukan. 34 file aslimu disembunyikan virus dan bisa dipulihkan. Jangan buka shortcut apa pun di flashdisk ini.",
+      "lampSub": "{danger} ancaman di {root}",
+      "alertTitle": "Ditemukan {danger} ancaman",
+      "alertBody": "Dari scan {root}: {danger} berbahaya, {caution} hati-hati. File asli yang disembunyikan bisa dimunculkan lagi. Jangan buka shortcut mencurigakan.",
       "status": "Virus ditemukan",
-      "threat": "13 ancaman menunggu dibersihkan"
+      "threat": "{danger} ancaman menunggu dibersihkan"
     },
     "warn": {
       "label": "Perlu Perhatian",
       "lamp": "PERLU PERHATIAN",
-      "lampSub": "Database virus sudah 6 hari",
-      "alertTitle": "Database virus belum diperbarui",
-      "alertBody": "Terakhir diperbarui 6 hari lalu. Proteksi USB tetap jalan, tapi virus baru mungkin belum dikenal. Hubungkan ke internet lalu perbarui.",
+      "lampSub": "{reason}",
+      "alertTitle": "{reason}",
+      "alertBody": "{detail}",
       "status": "Perlu perhatian",
-      "threat": "Database belum diperbarui 6 hari"
+      "threat": "{reason}"
     },
     "scan": {
       "label": "Sedang Scan",
       "lamp": "SEDANG MEMERIKSA",
-      "lampSub": "Flashdisk E:\\ · 68% selesai",
-      "alertTitle": "Memeriksa flashdisk E:\\ KINGSTON 16 GB",
-      "alertBody": "Jangan cabut dulu. File yang disembunyikan virus akan dimunculkan lagi setelah scan selesai.",
+      "lampSub": "{files} file diperiksa · {findings} temuan",
+      "alertTitle": "Sedang memeriksa…",
+      "alertBody": "Jangan cabut flashdisk dulu. File yang disembunyikan virus akan dimunculkan lagi setelah scan selesai.",
       "status": "Sedang scan",
-      "threat": "Memeriksa 1.284 dari 1.891 file"
+      "threat": "{files} file diperiksa · {findings} temuan"
     }
   },
   "protection": {
@@ -61,14 +61,16 @@
     "ready": "SIAP",
     "missing": "BELUM ADA",
     "usb": "Proteksi USB",
-    "usbSub": "Diperiksa begitu dicolok",
+    "usbSub": "Flashdisk diperiksa begitu dicolok",
     "download": "Proteksi unduhan",
-    "downloadSub": "Dicek sebelum dibuka",
+    "downloadSub": "Watcher unduhan menyusul di tahap berikutnya",
     "copy": "Scan saat copy",
-    "copySub": "File terinfeksi tidak ikut tersalin",
+    "copySub": "Scan saat copy menyusul setelah MVP",
     "engine": "Mesin scan lengkap · ClamAV",
     "engineReady": "Siap · mati saat santai, RAM bebas",
-    "engineMissing": "Belum terpasang, scan lengkap belum bisa dipakai"
+    "engineMissing": "Belum terpasang — scan lengkap belum tersedia",
+    "off": "MATI",
+    "later": "TAHAP BERIKUTNYA"
   },
   "actions": {
     "scanUsb": "Scan Flashdisk",
@@ -115,7 +117,8 @@
     "colAction": "Tindakan",
     "srcUsb": "Flashdisk E:\\ · hari ini 10.02 · terdeteksi mesin ClamAV",
     "srcApk": "Unduhan · kemarin · pencuri kode OTP",
-    "srcMacro": "Email · 3 hari lalu · makro mencurigakan"
+    "srcMacro": "Email · 3 hari lalu · makro mencurigakan",
+    "empty": "Belum ada temuan dari scan terakhir. Brankas karantina (isolasi + kembalikan + hapus) menyusul di tahap berikutnya; untuk sekarang temuan berbahaya hanya dilaporkan dan file tersembunyi bisa dimunculkan lagi."
   },
   "office": {
     "title": "Kantor — 12 PC",
@@ -150,12 +153,16 @@
     "lightMode": "Mode ringan",
     "lightModeSub": "Untuk PC RAM kecil: scan cepat saja, tanpa mesin lengkap",
     "engineNote": "Mesin hanya menyala saat scan lengkap, memakai sekitar 1,2 GB RAM, lalu mati sendiri setelah 5 menit tidak dipakai.",
-    "demoState": "Demo status (Phase 0)",
-    "demoStateSub": "Ganti tampilan status untuk melihat empat keadaan."
+    "usb": "Flashdisk (USB)",
+    "usbMode": "Saat flashdisk dicolok",
+    "usbModeSub": "Apa yang JagaPC lakukan begitu flashdisk terdeteksi",
+    "usbAsk": "Tanya dulu",
+    "usbAuto": "Scan otomatis",
+    "usbOff": "Mati"
   },
   "statusbar": {
-    "database": "Database: terbaru · hari ini 09.41",
-    "engine": "Mesin ClamAV: siap · 1.4.3"
+    "database": "Database: bawaan · paket tanda tangan menyusul",
+    "engine": "Mesin ClamAV: belum terpasang"
   },
   "todo": {
     "legend": "Yang Perlu Dilakukan",
@@ -180,7 +187,14 @@
       "aman": "AMAN",
       "hati_hati": "HATI-HATI",
       "berbahaya": "BERBAHAYA"
-    }
+    },
+    "quickLegend": "Scan Cepat & Flashdisk",
+    "quickSub": "Scan Cepat memeriksa Unduhan, Desktop, dan Startup. Scan Flashdisk memeriksa drive yang tercolok.",
+    "progressLine": "{files} file diperiksa · {findings} temuan",
+    "currentPath": "Sedang memeriksa {path}",
+    "cancelled": "Scan dibatalkan — hasil sebagian di bawah ini.",
+    "cancel": "Batalkan Scan",
+    "lastScan": "Scan terakhir: {root} · {files} file · {danger} berbahaya · {caution} hati-hati"
   },
   "reason": {
     "hashKnownBad": "Sidik jari file cocok dengan virus yang dikenal",
@@ -194,5 +208,23 @@
     "execInTemp": "Program berjalan dari folder sementara",
     "docNameExecutable": "Program memakai nama dokumen — hati-hati, ini bukan dokumen",
     "unknownExecutable": "Hati-hati: program/arsip ini belum dikenal"
+  },
+  "warnReason": {
+    "neverScanned": "Belum pernah scan",
+    "neverScannedDetail": "JagaPC belum memeriksa PC ini. Jalankan Scan Cepat PC atau colok flashdisk untuk mulai.",
+    "usbOff": "Proteksi USB mati",
+    "usbOffDetail": "Flashdisk yang dicolok tidak akan diperiksa otomatis. Nyalakan lagi Proteksi USB di Beranda.",
+    "cautionFound": "Ada {caution} file hati-hati",
+    "cautionFoundDetail": "Scan terakhir menemukan {caution} file yang belum dikenal atau disembunyikan. Periksa di tab Scan.",
+    "scanCancelled": "Scan terakhir dibatalkan",
+    "scanCancelledDetail": "Pemeriksaan belum selesai, jadi belum bisa dibilang aman. Jalankan scan lagi sampai tuntas."
+  },
+  "usbPrompt": {
+    "title": "Flashdisk terdeteksi: {drive}",
+    "body": "Periksa flashdisk ini sekarang? Virus shortcut dan file tersembunyi akan dicari.",
+    "scanNow": "Scan Sekarang",
+    "ignore": "Abaikan",
+    "noDrive": "Tidak ada flashdisk terdeteksi. Colok dulu, lalu coba lagi.",
+    "chooseDrive": "Pilih flashdisk"
   }
 }

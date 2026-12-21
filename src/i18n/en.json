@@ -21,38 +21,38 @@
     "ok": {
       "label": "Safe",
       "lamp": "PROTECTED",
-      "lampSub": "All protection active",
+      "lampSub": "USB protection active · last scan clean",
       "alertTitle": "No threats found",
-      "alertBody": "Last scan yesterday was clean. Flash drives and downloads are still checked automatically.",
+      "alertBody": "Last scan ({root}) was clean — {files} files checked. New flash drives are checked as soon as they are plugged in.",
       "status": "Protected",
-      "threat": "3 threats blocked this week"
+      "threat": "Last scan clean · {files} files"
     },
     "bad": {
       "label": "Virus Found",
       "lamp": "VIRUS FOUND",
-      "lampSub": "13 threats on flash drive E:\\",
-      "alertTitle": "Flash drive E:\\ is infected with a shortcut virus",
-      "alertBody": "12 dangerous shortcuts and 1 foreign program found. Your 34 real files were hidden by the virus and can be restored. Do not open any shortcut on this flash drive.",
+      "lampSub": "{danger} threats in {root}",
+      "alertTitle": "{danger} threats found",
+      "alertBody": "From scanning {root}: {danger} dangerous, {caution} caution. Hidden real files can be restored. Do not open suspicious shortcuts.",
       "status": "Virus found",
-      "threat": "13 threats waiting to be cleaned"
+      "threat": "{danger} threats waiting to be cleaned"
     },
     "warn": {
       "label": "Needs Attention",
       "lamp": "NEEDS ATTENTION",
-      "lampSub": "Virus database is 6 days old",
-      "alertTitle": "Virus database not updated",
-      "alertBody": "Last updated 6 days ago. USB protection still works, but new viruses may not be recognized yet. Connect to the internet and update.",
+      "lampSub": "{reason}",
+      "alertTitle": "{reason}",
+      "alertBody": "{detail}",
       "status": "Needs attention",
-      "threat": "Database not updated for 6 days"
+      "threat": "{reason}"
     },
     "scan": {
       "label": "Scanning",
       "lamp": "SCANNING",
-      "lampSub": "Flash drive E:\\ · 68% done",
-      "alertTitle": "Scanning flash drive E:\\ KINGSTON 16 GB",
-      "alertBody": "Do not unplug yet. Files hidden by the virus will be shown again after the scan finishes.",
+      "lampSub": "{files} files checked · {findings} findings",
+      "alertTitle": "Scanning…",
+      "alertBody": "Do not unplug the flash drive yet. Files hidden by a virus will be shown again after the scan finishes.",
       "status": "Scanning",
-      "threat": "Scanning 1,284 of 1,891 files"
+      "threat": "{files} files checked · {findings} findings"
     }
   },
   "protection": {
@@ -61,14 +61,16 @@
     "ready": "READY",
     "missing": "NOT INSTALLED",
     "usb": "USB protection",
-    "usbSub": "Checked as soon as it is plugged in",
+    "usbSub": "Flash drives checked as soon as plugged in",
     "download": "Download protection",
-    "downloadSub": "Checked before opening",
+    "downloadSub": "Download watcher arrives in a later phase",
     "copy": "Scan while copying",
-    "copySub": "Infected files are not copied",
+    "copySub": "Scan-while-copy arrives after the MVP",
     "engine": "Full scan engine · ClamAV",
     "engineReady": "Ready · off while idle, RAM free",
-    "engineMissing": "Not installed, full scan unavailable yet"
+    "engineMissing": "Not installed — full scan not available yet",
+    "off": "OFF",
+    "later": "COMING LATER"
   },
   "actions": {
     "scanUsb": "Scan Flash Drive",
@@ -115,7 +117,8 @@
     "colAction": "Action",
     "srcUsb": "Flash drive E:\\ · today 10.02 · detected by ClamAV engine",
     "srcApk": "Downloads · yesterday · OTP code stealer",
-    "srcMacro": "Email · 3 days ago · suspicious macro"
+    "srcMacro": "Email · 3 days ago · suspicious macro",
+    "empty": "No findings from the last scan yet. The quarantine vault (isolate + restore + delete) arrives in the next phase; for now dangerous findings are reported and hidden files can be restored."
   },
   "office": {
     "title": "Office — 12 PCs",
@@ -150,12 +153,16 @@
     "lightMode": "Light mode",
     "lightModeSub": "For low-RAM PCs: quick scan only, no full engine",
     "engineNote": "The engine only runs during a full scan, uses about 1.2 GB RAM, then turns itself off after 5 idle minutes.",
-    "demoState": "Status demo (Phase 0)",
-    "demoStateSub": "Switch the status display to see all four states."
+    "usb": "Flash drive (USB)",
+    "usbMode": "When a flash drive is plugged in",
+    "usbModeSub": "What JagaPC does as soon as a flash drive is detected",
+    "usbAsk": "Ask first",
+    "usbAuto": "Scan automatically",
+    "usbOff": "Off"
   },
   "statusbar": {
-    "database": "Database: up to date · today 09.41",
-    "engine": "ClamAV engine: ready · 1.4.3"
+    "database": "Database: built-in · signature pack coming",
+    "engine": "ClamAV engine: not installed"
   },
   "todo": {
     "legend": "To Do",
@@ -180,7 +187,14 @@
       "aman": "SAFE",
       "hati_hati": "CAUTION",
       "berbahaya": "DANGEROUS"
-    }
+    },
+    "quickLegend": "Quick & Flash Drive Scan",
+    "quickSub": "Quick Scan checks Downloads, Desktop, and Startup. Flash Drive Scan checks the plugged-in drive.",
+    "progressLine": "{files} files checked · {findings} findings",
+    "currentPath": "Checking {path}",
+    "cancelled": "Scan cancelled — partial results below.",
+    "cancel": "Cancel Scan",
+    "lastScan": "Last scan: {root} · {files} files · {danger} dangerous · {caution} caution"
   },
   "reason": {
     "hashKnownBad": "File fingerprint matches a known virus",
@@ -194,5 +208,23 @@
     "execInTemp": "Program running from a temp folder",
     "docNameExecutable": "Program using a document name — careful, this is not a document",
     "unknownExecutable": "Caution: this program/archive is not recognized yet"
+  },
+  "warnReason": {
+    "neverScanned": "Never scanned yet",
+    "neverScannedDetail": "JagaPC has not checked this PC yet. Run a Quick PC Scan or plug in a flash drive to start.",
+    "usbOff": "USB protection is off",
+    "usbOffDetail": "Plugged-in flash drives will not be checked automatically. Turn USB protection back on at Home.",
+    "cautionFound": "{caution} caution files found",
+    "cautionFoundDetail": "The last scan found {caution} unrecognized or hidden files. Review them in the Scan tab.",
+    "scanCancelled": "Last scan was cancelled",
+    "scanCancelledDetail": "The check did not finish, so it cannot be called safe yet. Run the scan again to completion."
+  },
+  "usbPrompt": {
+    "title": "Flash drive detected: {drive}",
+    "body": "Check this flash drive now? Shortcut viruses and hidden files will be searched for.",
+    "scanNow": "Scan Now",
+    "ignore": "Ignore",
+    "noDrive": "No flash drive detected. Plug one in, then try again.",
+    "chooseDrive": "Choose flash drive"
   }
 }

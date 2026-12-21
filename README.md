@@ -11,6 +11,14 @@ signed signature-pack and app-update downloads.
 
 ## Status
 
+Phase 2 (v0.3.0): USB insertion watch (removable-drive polling,
+Ask/Auto/Off prompt modes), Beranda wired to real persisted state
+(settings + last scan summary in app config JSON; honest built-in
+database / engine-not-installed status), quick scan
+(Downloads+Desktop+Startup) and flash-drive scan with live progress
+events and cancel, tray tooltip/menu reflecting protection state and
+UI language.
+
 Phase 1 (v0.2.0): scanner core in Rust — symlink-safe walker, local
 rules (shortcut worm + autorun.inf, hidden/system abuse, double
 extensions, script droppers, temp/recycle executables, document-name
@@ -60,7 +68,7 @@ npm run tauri build  # Windows NSIS installer (on Windows)
 
 0. Scaffold + CI + icons ✅ (this)
 1. Scanner core: walk, local rules, unhide/restore, synthetic-fixture tests ✅
-2. UI shell wired to real state, tray + USB watch, i18n complete
+2. UI shell wired to real state, tray + USB watch, i18n complete ✅
 3. Quarantine vault + history/audit export
 4. Signature pack pipeline (ClamAV hashes, signing, publish)
 5. Download watcher, silent updates, NSIS + signed OTA
