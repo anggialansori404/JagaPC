@@ -469,6 +469,7 @@ mod tests {
             sha256: None,
             detector: "jagapc".into(),
             detail: None,
+            modified_unix: None,
         }
     }
 

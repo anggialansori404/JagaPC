@@ -253,7 +253,15 @@
     "copyLog": "Copy Scan Log",
     "logCopiedSaved": "Scan log copied and saved to {path} — paste it into chat.",
     "logSaved": "Scan log saved to {path}.",
-    "logCopied": "Scan log copied — paste it into chat."
+    "logCopied": "Scan log copied — paste it into chat.",
+    "ageToday": "today",
+    "ageYesterday": "yesterday",
+    "ageDays": "{count} days ago",
+    "ageWeeks": "{count} weeks ago",
+    "ageMonths": "{count} months ago",
+    "ageYears": "{count} years ago",
+    "dupGroup": "{name} · {count} files",
+    "dupGroupSub": "The same file several times (copies/older versions)."
   },
   "reason": {
     "hashKnownBad": "File fingerprint matches a known virus",
@@ -269,7 +277,8 @@
     "unknownExecutable": "Caution: this program is not recognized yet",
     "clamavFound": "Detected by the ClamAV engine",
     "autostartScript": "Script that runs automatically when Windows starts — check it, is it yours?",
-    "signatureBroken": "Caution: this program's publisher signature is broken — the file may have been tampered with"
+    "signatureBroken": "Caution: this program's publisher signature is broken — the file may have been tampered with",
+    "ownInstaller": "Caution: this is JagaPC's own installer, not publisher-signed yet"
   },
   "warnReason": {
     "neverScanned": "Never scanned yet",

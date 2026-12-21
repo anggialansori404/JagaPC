@@ -955,6 +955,9 @@ async fn deep_scan(
                 sha256: scanner::hash_file(&p).ok().map(|h| h.sha256_hex()),
                 detector: "clamav".into(),
                 detail: Some(hit.signature.clone()),
+                modified_unix: std::fs::metadata(&p)
+                    .ok()
+                    .and_then(|m| scanner::modified_unix_of(&m)),
             }
         })
         .collect();
@@ -1080,6 +1083,9 @@ fn check_download(app: &AppHandle, state: &Arc<AppState>, path: &Path, mode: Dow
                         sha256: sha.clone(),
                         detector: "clamav".into(),
                         detail: Some(hit.signature.clone()),
+                        modified_unix: std::fs::metadata(path)
+                            .ok()
+                            .and_then(|m| scanner::modified_unix_of(&m)),
                     });
                 }
             }

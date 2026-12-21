@@ -253,7 +253,15 @@
     "copyLog": "Salin Log Scan",
     "logCopiedSaved": "Log scan tersalin dan tersimpan di {path} — tempel ke chat.",
     "logSaved": "Log scan tersimpan di {path}.",
-    "logCopied": "Log scan tersalin — tempel ke chat."
+    "logCopied": "Log scan tersalin — tempel ke chat.",
+    "ageToday": "baru hari ini",
+    "ageYesterday": "baru kemarin",
+    "ageDays": "{count} hari lalu",
+    "ageWeeks": "{count} minggu lalu",
+    "ageMonths": "{count} bulan lalu",
+    "ageYears": "{count} tahun lalu",
+    "dupGroup": "{name} · {count} file",
+    "dupGroupSub": "File yang sama beberapa kali (salinan/versi lama)."
   },
   "reason": {
     "hashKnownBad": "Sidik jari file cocok dengan virus yang dikenal",
@@ -269,7 +277,8 @@
     "unknownExecutable": "Hati-hati: program ini belum dikenal",
     "clamavFound": "Terdeteksi mesin ClamAV",
     "autostartScript": "Script jalan otomatis saat Windows nyala — periksa, ini punyamu?",
-    "signatureBroken": "Hati-hati: tanda tangan penerbit program ini rusak — file mungkin sudah diubah"
+    "signatureBroken": "Hati-hati: tanda tangan penerbit program ini rusak — file mungkin sudah diubah",
+    "ownInstaller": "Hati-hati: ini installer JagaPC sendiri, belum bertanda tangan penerbit"
   },
   "warnReason": {
     "neverScanned": "Belum pernah scan",

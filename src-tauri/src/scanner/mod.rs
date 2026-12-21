@@ -89,6 +89,9 @@ pub struct Finding {
     /// Extra detector detail, e.g. the ClamAV signature name.
     #[serde(default)]
     pub detail: Option<String>,
+    /// File modified time (unix seconds), for age display + sorting.
+    #[serde(default)]
+    pub modified_unix: Option<i64>,
 }
 
 fn default_detector() -> String {
@@ -345,6 +348,59 @@ struct Entry {
     is_dir: bool,
     size: u64,
     attrs: Attrs,
+    modified_unix: Option<i64>,
+}
+
+pub fn modified_unix_of(meta: &fs::Metadata) -> Option<i64> {
+    meta.modified().ok().map(|t| match t.duration_since(std::time::UNIX_EPOCH) {
+        Ok(d) => d.as_secs() as i64,
+        Err(e) => -(e.duration().as_secs() as i64),
+    })
+}
+
+/// Normalize a file name for duplicate grouping: lowercase, drop the
+/// extension, " (1)" copy suffixes, and version-ish tokens, so
+/// `JagaPC_0.6.2_x64-setup (2).exe` and `JagaPC_debug_x64-setup.exe`
+/// collapse to one group. Arch tokens (x64/x86/arm64) are kept.
+pub fn normalize_group_name(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    let stem = lower.rsplit_once('.').map(|(a, _)| a).unwrap_or(&lower);
+    let stem = match stem.rfind(" (") {
+        Some(i) if stem.ends_with(')') && stem[i + 2..stem.len() - 1].chars().all(|c| c.is_ascii_digit()) => &stem[..i],
+        _ => stem,
+    };
+    let keep: Vec<&str> = stem
+        .split(['-', '_', ' ', '.'])
+        .filter(|tok| {
+            if tok.is_empty() { return false; }
+            if matches!(*tok, "x64" | "x86" | "arm64" | "win64" | "win32") { return true; }
+            let t = tok.strip_prefix('v').unwrap_or(tok);
+            let versionish = !t.is_empty()
+                && t.chars().all(|c| c.is_ascii_digit())
+                || (tok.starts_with("debug") && tok[5..].chars().all(|c| c.is_ascii_digit()));
+            !versionish
+        })
+        .collect();
+    keep.join("-")
+}
+
+/// Age bucket for plain-language display: (i18n suffix, count).
+pub fn age_bucket(now_unix: i64, modified_unix: i64) -> (&'static str, i64) {
+    let days = ((now_unix - modified_unix).max(0)) / 86_400;
+    match days {
+        0 => ("ageToday", 0),
+        1 => ("ageYesterday", 0),
+        2..=6 => ("ageDays", days),
+        7..=29 => ("ageWeeks", (days / 7).max(1)),
+        30..=364 => ("ageMonths", (days / 30).max(1)),
+        _ => ("ageYears", (days / 365).max(1)),
+    }
+}
+
+/// JagaPC's own (unsigned) installer: distinct copy, still caution.
+pub fn is_own_installer(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("jagapc") && lower.contains("setup") && lower.ends_with(".exe")
 }
 
 fn ext_of(name: &str) -> String {
@@ -459,6 +515,7 @@ fn make_finding(
         sha256,
         detector: "jagapc".into(),
         detail: None,
+        modified_unix: e.modified_unix,
     }
 }
 
@@ -743,7 +800,11 @@ fn evaluate_dir(
                             e,
                             Verdict::HatiHati,
                             "unknown_executable",
-                            "reason.unknownExecutable",
+                            if is_own_installer(&e.name) {
+                                "reason.ownInstaller"
+                            } else {
+                                "reason.unknownExecutable"
+                            },
                             Action::Review,
                             sha.clone(),
                         ));
@@ -788,6 +849,7 @@ pub fn scan_single_file_with_publisher(
         is_dir: false,
         size: meta.len(),
         attrs: file_attrs(path),
+        modified_unix: modified_unix_of(&meta),
     };
     let root = path.parent().unwrap_or(path);
     let mut findings = Vec::new();
@@ -923,6 +985,7 @@ pub fn scan_path_cancellable_with_publisher(
             is_dir: false,
             size: meta.len(),
             attrs: file_attrs(root),
+            modified_unix: modified_unix_of(&meta),
         };
         report.scanned_files = 1;
         evaluate_dir(&[entry], root, true, hashes, publisher, &mut report.known_publisher_count, &mut report.findings);
@@ -974,6 +1037,7 @@ pub fn scan_path_cancellable_with_publisher(
                 is_dir,
                 size: if is_dir { 0 } else { md.len() },
                 attrs: file_attrs(&item.path()),
+                modified_unix: modified_unix_of(&md),
             });
         }
         evaluate_dir(&entries, root, is_root, hashes, publisher, &mut report.known_publisher_count, &mut report.findings);
@@ -1650,4 +1714,36 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+
+    #[test]
+    fn group_name_normalization_collapses_copies_and_versions() {
+        assert_eq!(normalize_group_name("JagaPC_debug_x64-setup.exe"), "jagapc-x64-setup");
+        assert_eq!(normalize_group_name("JagaPC_0.6.2_x64-setup (2).exe"), "jagapc-x64-setup");
+        assert_eq!(normalize_group_name("JagaPC_0.6.1_x64-setup (1).exe"), "jagapc-x64-setup");
+        assert_eq!(normalize_group_name("MangCopy_0.10.1_x64-setup.exe"), "mangcopy-x64-setup");
+        assert_eq!(normalize_group_name("MPC-HC.1.7.13.x64.exe"), "mpc-hc-x64");
+        assert_eq!(normalize_group_name("AnyDesk (1).exe"), "anydesk");
+        assert_ne!(normalize_group_name("Firefox Installer.exe"), normalize_group_name("BraveBrowserSetup.exe"));
+    }
+
+    #[test]
+    fn age_buckets_plain() {
+        let now = 1_800_000_000i64;
+        let d = 86_400i64;
+        assert_eq!(age_bucket(now, now), ("ageToday", 0));
+        assert_eq!(age_bucket(now, now - d), ("ageYesterday", 0));
+        assert_eq!(age_bucket(now, now - 3 * d), ("ageDays", 3));
+        assert_eq!(age_bucket(now, now - 14 * d), ("ageWeeks", 2));
+        assert_eq!(age_bucket(now, now - 90 * d), ("ageMonths", 3));
+        assert_eq!(age_bucket(now, now - 730 * d), ("ageYears", 2));
+        assert_eq!(age_bucket(now, now + d), ("ageToday", 0));
+    }
+
+    #[test]
+    fn own_installer_recognized() {
+        assert!(is_own_installer("JagaPC_debug_x64-setup.exe"));
+        assert!(is_own_installer("jagapc_0.6.2_x64-setup.exe"));
+        assert!(!is_own_installer("MangCopy_setup.exe"));
+        assert!(!is_own_installer("JagaPC.exe"));
+    }
 }

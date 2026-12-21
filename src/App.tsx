@@ -16,7 +16,7 @@ interface Finding {
   id: string; path: string; name: string; is_dir: boolean; size: number;
   verdict: Verdict; rule_id: string; reason_code: string; action: string;
   hidden: boolean; system: boolean; sha256: string | null;
-  detector: string; detail: string | null;
+  detector: string; detail: string | null; modified_unix: number | null;
 }
 interface PackInfo {
   installed: boolean; version: string | null; created_at_unix: number | null;
@@ -71,6 +71,20 @@ const fmtSpeed = (kbps: number | null) =>
 const fmtEta = (secs: number | null) =>
   secs === null ? "…" : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
 
+// Mirror of scanner::normalize_group_name: collapse copies/versions.
+const normalizeGroupName = (name: string): string => {
+  const lower = name.toLowerCase();
+  let stem = lower.includes(".") ? lower.slice(0, lower.lastIndexOf(".")) : lower;
+  stem = stem.replace(/ \(\d+\)$/, "");
+  return stem.split(/[-_ .]/).filter((tok) => {
+    if (!tok) return false;
+    if (["x64", "x86", "arm64", "win64", "win32"].includes(tok)) return true;
+    const t = tok.startsWith("v") ? tok.slice(1) : tok;
+    const versionish = /^\d+$/.test(t) || /^debug\d*$/.test(tok);
+    return !versionish;
+  }).join("-");
+};
+
 export default function App() {
   const [pref, setPref] = useState<LanguagePref>(() => loadPref());
   const [tab, setTab] = useState<Tab>("home");
@@ -96,6 +110,7 @@ export default function App() {
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const [updatePercent, setUpdatePercent] = useState<number | null>(null);
   const [expandedReasons, setExpandedReasons] = useState<Set<string>>(new Set());
+  const [expandedDupes, setExpandedDupes] = useState<Set<string>>(new Set());
   const [findingFilter, setFindingFilter] = useState<"all" | "danger" | "caution">("all");
   const [trusted, setTrusted] = useState<TrustEntry[]>([]);
   const [trustMsg, setTrustMsg] = useState<string | null>(null);
@@ -255,8 +270,12 @@ export default function App() {
       lines.push(`scanned: ${report.scanned_files} files, ${report.scanned_dirs} dirs, skipped ${report.skipped}, cancelled=${report.cancelled}`);
       lines.push(`danger: ${report.danger_count}, caution: ${report.caution_count}, known publisher: ${report.known_publisher_count ?? 0}`);
       lines.push("findings:");
-      for (const f of report.findings) {
+      const ordered = [...report.findings].sort((a, b) =>
+        ((a.verdict === "berbahaya" ? 0 : 1) - (b.verdict === "berbahaya" ? 0 : 1)) ||
+        ((b.modified_unix ?? 0) - (a.modified_unix ?? 0)));
+      for (const f of ordered) {
         lines.push(`- [${f.verdict}] ${f.rule_id} ${f.reason_code} ${f.path}` +
+          (f.modified_unix ? ` modified=${new Date(f.modified_unix * 1000).toISOString().slice(0, 10)}` : "") +
           (f.detail ? ` (${f.detail})` : "") +
           (f.verdict === "berbahaya" && f.sha256 ? ` sha256=${f.sha256}` : ""));
       }
@@ -482,8 +501,18 @@ export default function App() {
       ? fmt(t.statusbar.engineDownloading, { percent: appState.engine.downloading_percent ?? 0, speed: fmtSpeed(appState.engine.downloading_speed_kbps), eta: fmtEta(appState.engine.downloading_eta_secs) })
       : t.statusbar.engine;
 
+  const ageText = (f: Finding): string | null => {
+    if (!f.modified_unix) return null;
+    const days = Math.max(0, Math.floor((Date.now() / 1000 - f.modified_unix) / 86400));
+    if (days === 0) return t.scanReal.ageToday;
+    if (days === 1) return t.scanReal.ageYesterday;
+    if (days < 7) return fmt(t.scanReal.ageDays, { count: days });
+    if (days < 30) return fmt(t.scanReal.ageWeeks, { count: Math.max(1, Math.floor(days / 7)) });
+    if (days < 365) return fmt(t.scanReal.ageMonths, { count: Math.max(1, Math.floor(days / 30)) });
+    return fmt(t.scanReal.ageYears, { count: Math.max(1, Math.floor(days / 365)) });
+  };
   const findingRow = (f: Finding) => (
-    <tr key={f.id}><td><b>{f.name}</b><br /><small>{f.path}</small></td>
+    <tr key={f.id}><td><b>{f.name}</b>{ageText(f) && <> <small>· {ageText(f)}</small></>}<br /><small>{f.path}</small></td>
       <td>{reasonText(f.reason_code)}{f.detail && <><br /><small>{f.detail}</small></>}</td>
       <td className={f.verdict === "berbahaya" ? "red" : "amber"}>
         <b>{t.scanReal.verdict[f.verdict]}</b>
@@ -497,7 +526,8 @@ export default function App() {
       </td></tr>
   );
   const sortedFindings = [...(report?.findings ?? [])].sort((a, b) =>
-    (a.verdict === "berbahaya" ? 0 : 1) - (b.verdict === "berbahaya" ? 0 : 1));
+    ((a.verdict === "berbahaya" ? 0 : 1) - (b.verdict === "berbahaya" ? 0 : 1)) ||
+    ((b.modified_unix ?? 0) - (a.modified_unix ?? 0)));
   const dangerFindings = sortedFindings.filter((f) => f.verdict === "berbahaya");
   const cautionFindings = sortedFindings.filter((f) => f.verdict === "hati_hati");
   // Caution grouped per reason: one summary row per reason, expandable.
@@ -564,12 +594,41 @@ export default function App() {
                   <span className="actions">
                   <button className="btn sm" onClick={() => toggleReason(code)}>
                     {expanded ? t.scanReal.hideUnknown : t.scanReal.showUnknown}</button>
-                  {code === "reason.unknownExecutable" && (
+                  {(code === "reason.unknownExecutable" || code === "reason.ownInstaller") && (
                     <button className="btn sm" onClick={() => setTrustAllConfirm(group)}>
                       {fmt(t.scanReal.trustAll, { count: group.length })}</button>)}
                   </span>
                 </td></tr>)}
-            {expanded && group.map(findingRow)}
+            {expanded && (() => {
+              const subs = new Map<string, Finding[]>();
+              for (const f of group) {
+                const k = normalizeGroupName(f.name);
+                const list = subs.get(k) ?? []; list.push(f); subs.set(k, list);
+              }
+              return [...subs.entries()].map(([k, sub]) => {
+                if (sub.length === 1) return findingRow(sub[0]);
+                const key = `${code}:${k}`;
+                const open = expandedDupes.has(key);
+                return (<Fragment key={key}>
+                  <tr>
+                    <td><b>{fmt(t.scanReal.dupGroup, { name: sub[0].name, count: sub.length })}</b>
+                      {ageText(sub[0]) && <> <small>· {ageText(sub[0])}</small></>}
+                      <br /><small>{t.scanReal.dupGroupSub}</small></td>
+                    <td>{reasonText(code)}</td>
+                    <td className="amber"><b>{t.scanReal.verdict.hati_hati}</b><br />
+                      <span className="actions">
+                        <button className="btn sm" onClick={() => setExpandedDupes((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(key)) next.delete(key); else next.add(key);
+                          return next;
+                        })}>{open ? t.scanReal.hideUnknown : t.scanReal.showUnknown}</button>
+                        <button className="btn sm" onClick={() => setTrustAllConfirm(sub)}>
+                          {fmt(t.scanReal.trustAll, { count: sub.length })}</button>
+                      </span></td></tr>
+                  {open && sub.map(findingRow)}
+                </Fragment>);
+              });
+            })()}
           </Fragment>);
         })}
       </tbody></table></div>

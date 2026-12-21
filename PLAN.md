@@ -359,3 +359,5 @@ debug channel distinguishes builds by run number (0.6.2-debug.N);
 a string of fixes stays on the same base version until Sir calls a
 milestone. (The publisher-recognition fix briefly bumped to 0.6.3
 and was reverted to 0.6.2 the same day.)
+
+- FP tuning round 3 (21 Dec 2026, Sir's debug.14 log: 1681 files, 0 danger, 30 caution, 18 known-publisher): findings carry modified time, caution sorted newest-first with plain age copy, duplicate copies/versions collapse into one expandable row, own JagaPC installer gets distinct copy, scan log includes modified date.
