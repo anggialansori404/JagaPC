@@ -109,6 +109,8 @@ export default function App() {
   const [downloadAlert, setDownloadAlert] = useState<DownloadAlert | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
+  const [updateDismissed, setUpdateDismissed] = useState(false);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updatePercent, setUpdatePercent] = useState<number | null>(null);
   const [expandedReasons, setExpandedReasons] = useState<Set<string>>(new Set());
   const [expandedDupes, setExpandedDupes] = useState<Set<string>>(new Set());
@@ -427,13 +429,16 @@ export default function App() {
     void refreshState();
   };
   const checkUpdate = async () => {
+    setCheckingUpdate(true);
     setUpdateMsg(t.settings.checkingUpdate);
     try {
       const u = await invoke<UpdateInfo | null>("check_app_update");
-      if (u) { setUpdateInfo(u); setUpdateMsg(null); }
-      else setUpdateMsg(t.settings.updateUpToDate);
+      if (u) { setUpdateInfo(u); setUpdateDismissed(false); setUpdateMsg(null); }
+      else { setUpdateInfo(null); setUpdateMsg(t.settings.updateUpToDate); }
     } catch (e) {
       setUpdateMsg(fmt(t.settings.updateError, { message: String(e) }));
+    } finally {
+      setCheckingUpdate(false);
     }
   };
   const installUpdate = async () => {
@@ -805,7 +810,7 @@ export default function App() {
             </div>
           </div>
         )}
-        {updateInfo && (
+        {updateInfo && !updateDismissed && (
           <div className="alert warn">
             <div className="ic"><LampIcon state="warn" /></div>
             <div>
@@ -819,7 +824,7 @@ export default function App() {
                   <BtnIcon name="db" />{t.actions.updateNow}
                 </button>
                 <button className="btn" disabled={updatePercent !== null}
-                  onClick={() => setUpdateInfo(null)}>
+                  onClick={() => setUpdateDismissed(true)}>
                   <BtnIcon name="clock" />{t.actions.remindLater}
                 </button>
               </div>
@@ -1116,8 +1121,16 @@ export default function App() {
               version: appState?.app_version ?? "",
               channel: appState?.channel === "debug" ? t.settings.channelDebug : t.settings.channelRelease,
             })}</b></span>
-              <span className="st"><button className="btn" onClick={() => void checkUpdate()}>
-                <BtnIcon name="db" />{t.settings.checkUpdate}</button></span></div>
+              <span className="st"><button className="btn" disabled={checkingUpdate} onClick={() => void checkUpdate()}>
+                <BtnIcon name="db" />{checkingUpdate ? t.settings.checkingUpdate : t.settings.checkUpdate}</button></span></div>
+            {updateInfo && (
+              <div className="chk"><span className="tx">
+                <b>{fmt(t.settings.updateAvailable, { version: updateInfo.version })}</b>
+                {updatePercent !== null && <small>{fmt(t.settings.updateDownloading, { percent: updatePercent })}</small>}
+              </span>
+              <span className="st"><button className="btn primary" disabled={updatePercent !== null}
+                onClick={() => void installUpdate()}>
+                <BtnIcon name="db" />{t.actions.updateNow}</button></span></div>)}
             {updateMsg && <div className="chk"><span className="tx"><small>{updateMsg}</small></span></div>}
             <div className="chk"><span className="tx"><b>{t.settings.aboutOpen}</b></span>
               <span className="st"><button className="btn" onClick={() => setModal("about")}>
