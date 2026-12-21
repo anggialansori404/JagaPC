@@ -1,3 +1,6 @@
+// Scanner API surface is ahead of the UI wiring (Phase 2/3 consume the
+// rest); dead-code lints would flag the not-yet-used parts.
+#[allow(dead_code)]
 mod scanner;
 
 use scanner::{BuiltinHashes, CleanReport, Finding, ScanReport};
