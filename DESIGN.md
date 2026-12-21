@@ -102,7 +102,7 @@ filled classic icon + bold status + one-line reason; header band color
 carries state. Four states defined and mockuped:
 - Aman: navy band, filled green shield-check, TERLINDUNGI.
 - Ada virus: dark red band, red octagon X, VIRUS DITEMUKAN + count;
-  red alert box, findings table, red Bersihkan & Pulihkan button,
+  red alert box, findings table, red Bersihkan & Kembalikan File Saya button,
   quarantine badge grows.
 - Perlu perhatian: brown/amber band, yellow warning triangle,
   PERLU PERHATIAN + reason (stale database / engine missing);

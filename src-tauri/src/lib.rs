@@ -316,6 +316,105 @@ fn get_app_state(state: State<'_, Arc<AppState>>) -> AppStateView {
     view(&state)
 }
 
+
+#[derive(Clone, serde::Serialize)]
+struct Diagnostics {
+    app_version: String,
+    channel: String,
+    /// Resident memory of this process in MiB (None = unknown).
+    app_ram_mb: Option<f64>,
+    cache_entries: u64,
+    cache_bytes: u64,
+    pack_version: Option<String>,
+    pack_age_days: Option<u64>,
+    pack_signed: bool,
+    engine_state: String,
+    engine_version: Option<String>,
+    quarantine_count: usize,
+}
+
+/// Resident set size of this process, MiB. Windows: working set via
+/// GetProcessMemoryInfo; Linux: VmRSS. Best-effort, never fails.
+fn app_ram_mb() -> Option<f64> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::ProcessStatus::{
+            GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+        // SAFETY: plain-old-data counters struct, zero is valid.
+        let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+        counters.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+        let ok = unsafe {
+            GetProcessMemoryInfo(
+                GetCurrentProcess(),
+                &mut counters,
+                counters.cb,
+            )
+        };
+        if ok != 0 && counters.WorkingSetSize > 0 {
+            return Some(counters.WorkingSetSize as f64 / (1024.0 * 1024.0));
+        }
+        None
+    }
+    #[cfg(not(windows))]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        let kb: f64 = status
+            .lines()
+            .find(|l| l.starts_with("VmRSS:"))?
+            .split_whitespace()
+            .nth(1)?
+            .parse()
+            .ok()?;
+        Some(kb / 1024.0)
+    }
+}
+
+/// Small diagnostics for beta reports: idle RAM, scan-cache size,
+/// signature-pack age. Read-only, nothing leaves the PC.
+#[tauri::command]
+fn get_diagnostics(state: State<'_, Arc<AppState>>) -> Diagnostics {
+    let pack = state.pack_info();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let (cache_entries, cache_bytes) = match state.data_path() {
+        Some(dir) => {
+            let file = dir.join("scan-cache.json");
+            let bytes = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
+            let entries = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .and_then(|v| {
+                    v.get("entries")
+                        .and_then(|e| e.as_object())
+                        .map(|o| o.len() as u64)
+                })
+                .unwrap_or(0);
+            (entries, bytes)
+        }
+        None => (0, 0),
+    };
+    let engine = state.engine_status();
+    Diagnostics {
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+        channel: updater::CHANNEL.to_string(),
+        app_ram_mb: app_ram_mb(),
+        cache_entries,
+        cache_bytes,
+        pack_age_days: pack
+            .created_at_unix
+            .map(|created| now.saturating_sub(created) / 86_400),
+        pack_version: pack.version,
+        pack_signed: pack.signed,
+        engine_state: engine.state,
+        engine_version: engine.version,
+        quarantine_count: state.vault().map(|v| v.list().len()).unwrap_or(0),
+    }
+}
+
 #[tauri::command]
 fn update_settings(
     settings: Settings,
@@ -1601,6 +1700,7 @@ pub fn run() {
         .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             get_app_state,
+            get_diagnostics,
             update_settings,
             list_removable_drives,
             cancel_scan,

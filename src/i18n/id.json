@@ -98,7 +98,7 @@
     "scanUsb": "Scan Flashdisk",
     "scanQuick": "Scan Cepat PC",
     "updateDb": "Update Database",
-    "clean": "Bersihkan & Pulihkan File Saya",
+    "clean": "Bersihkan & Kembalikan File Saya",
     "viewQuarantine": "Lihat Karantina",
     "ignore": "Abaikan",
     "updateNow": "Update Sekarang",
@@ -211,7 +211,16 @@
     "aboutOpen": "Tentang JagaPC",
     "keepWarm": "Mesin tetap siaga",
     "keepWarmSub": "Berapa lama mesin ClamAV tetap termuat setelah dipakai sebelum RAM-nya dibebaskan",
-    "keepWarmMin": "{minutes} menit"
+    "keepWarmMin": "{minutes} menit",
+    "diagLegend": "Diagnostik",
+    "diagSub": "Untuk laporan beta: seberapa berat JagaPC saat ini.",
+    "diagRam": "Memori aplikasi (RAM): {mb} MB",
+    "diagRamUnknown": "Memori aplikasi (RAM): tidak diketahui",
+    "diagCache": "Cache scan: {count} file · {kb} KB",
+    "diagPackAge": "Umur database virus: {days} hari",
+    "diagPackBuiltin": "Database virus: bawaan saja, belum diperbarui",
+    "diagCopy": "Salin Diagnostik",
+    "diagCopied": "Diagnostik tersalin. Tempel ke laporan beta kamu."
   },
   "statusbar": {
     "database": "Database: bawaan · paket tanda tangan menyusul",
@@ -238,7 +247,7 @@
     "colFile": "File",
     "colReason": "Alasan",
     "colVerdict": "Status",
-    "cleanRestore": "Bersihkan & Pulihkan",
+    "cleanRestore": "Bersihkan & Kembalikan File Saya",
     "cleanResult": "{unhidden} file dimunculkan lagi · {quarantined} masuk karantina · {skipped} menunggu keputusanmu",
     "error": "Scan gagal: {message}",
     "verdict": {
@@ -343,7 +352,7 @@
   },
   "auditEvent": {
     "scan_finished": "Scan selesai",
-    "clean": "Bersihkan & pulihkan",
+    "clean": "Bersihkan & kembalikan file saya",
     "quarantine": "Masuk karantina",
     "quarantine_restore": "Dikembalikan dari karantina",
     "quarantine_delete": "Dihapus dari karantina",
@@ -426,5 +435,17 @@
     "visit": "Kunjungi situs resmi",
     "note": "Nama dan merek di atas milik pemiliknya masing-masing. JagaPC tidak berafiliasi dengan Cisco, Sanesecurity, maupun abuse.ch.",
     "yara": "YARA (oleh VirusTotal/Google) — mesin pencocokan pola; aturan awal JagaPC ditulis sendiri untuk ancaman flashdisk/unduhan Indonesia."
+  },
+  "errors": {
+    "scanRunning": "Scan sedang berjalan. Tunggu selesai, atau tekan Berhenti dulu.",
+    "lightMode": "Mode ringan aktif, mesin ClamAV lengkap dimatikan. Matikan Mode ringan di Pengaturan untuk memakai Scan Lengkap.",
+    "noTargets": "Folder Unduhan, Desktop, atau Startup tidak ditemukan untuk discan.",
+    "trustFolder": "Folder tidak bisa dipercaya, hanya file.",
+    "notFound": "File atau folder itu tidak ditemukan. Mungkin sudah dipindah, dihapus, atau dikarantina Windows Defender.",
+    "accessDenied": "Windows menolak akses. File mungkin sedang dipakai atau butuh hak administrator.",
+    "inUse": "File sedang dipakai program lain. Tutup dulu, lalu coba lagi.",
+    "network": "Masalah jaringan. Periksa koneksi internet, lalu coba lagi.",
+    "timeout": "Koneksi kehabisan waktu. Coba lagi sebentar lagi.",
+    "generic": "Ada yang tidak beres. Coba lagi; kalau terus terjadi, salin log scan dan kirim untuk diperiksa. ({message})"
   }
 }

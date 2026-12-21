@@ -61,6 +61,12 @@ interface AppStateView {
   pack: PackInfo; engine: EngineStatus;
   channel: string; app_version: string; mangcopy_detected: boolean;
 }
+interface Diagnostics {
+  app_version: string; channel: string; app_ram_mb: number | null;
+  cache_entries: number; cache_bytes: number;
+  pack_version: string | null; pack_age_days: number | null; pack_signed: boolean;
+  engine_state: string; engine_version: string | null; quarantine_count: number;
+}
 interface Progress { scanned_files: number; total_files?: number; scanned_dirs: number; findings: number; current_path: string }
 interface Drive { path: string; label: string }
 
@@ -72,6 +78,24 @@ const fmtSpeed = (kbps: number | null) =>
   kbps === null ? "…" : kbps >= 1024 ? `${(kbps / 1024).toFixed(1)} MB/s` : `${kbps} KB/s`;
 const fmtEta = (secs: number | null) =>
   secs === null ? "…" : `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}`;
+
+// Turn raw backend/OS errors into plain language. Unknown errors keep
+// the original text in parentheses so beta reports stay debuggable.
+type Messages = typeof import("./i18n/id.json");
+const plainError = (e: unknown, t: Messages): string => {
+  const raw = String(e);
+  const m = raw.toLowerCase();
+  if (m.includes("scan already running")) return t.errors.scanRunning;
+  if (m === "light_mode" || m.includes("light_mode")) return t.errors.lightMode;
+  if (m.includes("no quick-scan targets")) return t.errors.noTargets;
+  if (m.includes("cannot trust a folder")) return t.errors.trustFolder;
+  if (m.includes("os error 2") || m.includes("cannot find the file") || m.includes("no such file")) return t.errors.notFound;
+  if (m.includes("os error 5") || m.includes("access is denied") || m.includes("permission denied")) return t.errors.accessDenied;
+  if (m.includes("os error 32") || m.includes("being used by another process")) return t.errors.inUse;
+  if (m.includes("os error 10060") || m.includes("timed out") || m.includes("timeout")) return t.errors.timeout;
+  if (m.includes("dns") || m.includes("connection") || m.includes("network") || m.includes("ureq")) return t.errors.network;
+  return fmt(t.errors.generic, { message: raw });
+};
 
 // Mirror of scanner::normalize_group_name: collapse copies/versions.
 const normalizeGroupName = (name: string): string => {
@@ -123,6 +147,8 @@ export default function App() {
   const [trustMsg, setTrustMsg] = useState<string | null>(null);
   const [trustAllConfirm, setTrustAllConfirm] = useState<Finding[] | null>(null);
   const [logMsg, setLogMsg] = useState<string | null>(null);
+  const [diag, setDiag] = useState<Diagnostics | null>(null);
+  const [diagMsg, setDiagMsg] = useState<string | null>(null);
   const [modal, setModal] = useState<null | "trusted" | "findings" | "about" | "changelog" | "credits">(null);
   const [menuOpen, setMenuOpen] = useState<null | "file" | "scan" | "tools" | "help">(null);
   const [trustSearch, setTrustSearch] = useState("");
@@ -192,7 +218,7 @@ export default function App() {
       const msg = String(e);
       setScanError(msg.includes("engine_connection_failed")
         ? fmt(t.scanReal.deepConnFailed, { message: msg.replace(/^.*engine_connection_failed:\s*/, "") })
-        : fmt(t.scanReal.error, { message: msg }));
+        : fmt(t.scanReal.error, { message: plainError(e, t) }));
     } finally {
       setScanning(false);
       void refreshState();
@@ -260,7 +286,7 @@ export default function App() {
       setReport((prev) => recount(prev, (prev?.findings ?? []).filter((f) => f.verdict === "hati_hati" && f.action !== "unhide")));
       void refreshState();
     } catch (e) {
-      setScanError(fmt(t.scanReal.error, { message: String(e) }));
+      setScanError(fmt(t.scanReal.error, { message: plainError(e, t) }));
     }
   };
   const quarantineOne = async (f: Finding) => {
@@ -269,7 +295,7 @@ export default function App() {
       setReport((prev) => recount(prev, (prev?.findings ?? []).filter((x) => x.id !== f.id)));
       setCleanMsg(fmt(t.scanReal.quarantinedItem, { name: f.name }));
       void refreshState(); void refreshVault();
-    } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+    } catch (e) { setScanError(fmt(t.quarantine.error, { message: plainError(e, t) })); }
   };
   const recount = (prev: ScanReport | null, findings: Finding[]): ScanReport | null =>
     prev ? { ...prev, findings,
@@ -281,7 +307,7 @@ export default function App() {
       setReport((prev) => recount(prev, (prev?.findings ?? []).filter((x) => x.id !== f.id)));
       setCleanMsg(fmt(t.scanReal.trustedItem, { name: f.name }));
       void refreshState(); void refreshTrusted();
-    } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+    } catch (e) { setScanError(fmt(t.quarantine.error, { message: plainError(e, t) })); }
   };
   const trustAll = async (group: Finding[]) => {
     setTrustAllConfirm(null);
@@ -291,7 +317,7 @@ export default function App() {
       setReport((prev) => recount(prev, (prev?.findings ?? []).filter((x) => !ids.has(x.id))));
       setCleanMsg(fmt(t.scanReal.trustedAll, { count: n }));
       void refreshState(); void refreshTrusted();
-    } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+    } catch (e) { setScanError(fmt(t.quarantine.error, { message: plainError(e, t) })); }
   };
   // Plain-text debug log Sir can paste into chat: versions, counts,
   // every finding (verdict/reason/path; hash only for danger).
@@ -346,19 +372,36 @@ export default function App() {
       const path = await invoke<string>("save_scan_log", { text });
       setLogMsg(fmt(copied ? t.scanReal.logCopiedSaved : t.scanReal.logSaved, { path }));
     } catch (e) {
-      setLogMsg(copied ? t.scanReal.logCopied : fmt(t.scanReal.error, { message: String(e) }));
+      setLogMsg(copied ? t.scanReal.logCopied : fmt(t.scanReal.error, { message: plainError(e, t) }));
     }
   };
   const refreshTrusted = useCallback(async () => {
     try { setTrusted(await invoke<TrustEntry[]>("list_trusted")); } catch { /* browser dev */ }
   }, []);
   useEffect(() => { if (tab === "settings" || modal === "trusted") void refreshTrusted(); }, [tab, modal, refreshTrusted]);
+  useEffect(() => {
+    if (tab !== "settings") return;
+    invoke<Diagnostics>("get_diagnostics").then(setDiag).catch(() => { /* browser dev */ });
+  }, [tab]);
+  const copyDiagnostics = async () => {
+    if (!diag) return;
+    const text = [
+      `JagaPC ${diag.app_version} (${diag.channel})`,
+      `RAM: ${diag.app_ram_mb === null ? "?" : diag.app_ram_mb.toFixed(1) + " MB"}`,
+      `scan cache: ${diag.cache_entries} files, ${Math.round(diag.cache_bytes / 1024)} KB`,
+      `database: ${diag.pack_version ?? "builtin"} signed=${diag.pack_signed} age_days=${diag.pack_age_days ?? "?"}`,
+      `engine: ${diag.engine_state}${diag.engine_version ? " " + diag.engine_version : ""}`,
+      `quarantine: ${diag.quarantine_count}`,
+    ].join("\n");
+    try { await navigator.clipboard.writeText(text); setDiagMsg(t.settings.diagCopied); }
+    catch (e) { setDiagMsg(plainError(e, t)); }
+  };
   const revokeTrust = async (entry: TrustEntry) => {
     try {
       await invoke("revoke_trust", { sha256: entry.sha256 });
       setTrustMsg(fmt(t.settings.trustRevoked, { name: entry.name }));
       void refreshTrusted();
-    } catch (e) { setTrustMsg(fmt(t.quarantine.error, { message: String(e) })); }
+    } catch (e) { setTrustMsg(fmt(t.quarantine.error, { message: plainError(e, t) })); }
   };
   const vaultAction = async () => {
     if (!confirm) return;
@@ -375,14 +418,14 @@ export default function App() {
         setVaultMsg(fmt(t.quarantine.deleted, { name: item.name }));
       }
       void refreshVault(); void refreshState();
-    } catch (e) { setVaultMsg(fmt(t.quarantine.error, { message: String(e) })); }
+    } catch (e) { setVaultMsg(fmt(t.quarantine.error, { message: plainError(e, t) })); }
   };
   const exportAudit = async () => {
     try {
       const path = await invoke<string>("export_audit");
       setVaultMsg(fmt(t.quarantine.exportDone, { path }));
       void refreshVault();
-    } catch (e) { setVaultMsg(fmt(t.quarantine.error, { message: String(e) })); }
+    } catch (e) { setVaultMsg(fmt(t.quarantine.error, { message: plainError(e, t) })); }
   };
   const updateDatabase = async () => {
     setDbMsg(fmt(t.database.updating, { percent: 0 }));
@@ -392,7 +435,7 @@ export default function App() {
         + (pack.signed ? "" : " " + t.database.unsignedNote));
       void refreshState();
     } catch (e) {
-      setDbMsg(fmt(t.database.updateError, { message: String(e) }));
+      setDbMsg(fmt(t.database.updateError, { message: plainError(e, t) }));
     } finally { setPackPercent(null); }
   };
   const engineInstall = async () => {
@@ -400,21 +443,21 @@ export default function App() {
     try {
       const st = await invoke<EngineStatus>("engine_install");
       setEngineMsg(fmt(t.engine.installed, { version: st.version ?? "" }));
-    } catch (e) { setEngineMsg(fmt(t.engine.installError, { message: String(e) })); }
+    } catch (e) { setEngineMsg(fmt(t.engine.installError, { message: plainError(e, t) })); }
     void refreshState();
   };
   const engineRemove = async () => {
     try {
       await invoke("engine_remove");
       setEngineMsg(t.engine.removed);
-    } catch (e) { setEngineMsg(fmt(t.engine.installError, { message: String(e) })); }
+    } catch (e) { setEngineMsg(fmt(t.engine.installError, { message: plainError(e, t) })); }
     void refreshState();
   };
   const engineUpdateDb = async () => {
     try {
       await invoke("engine_update_db");
       setEngineMsg(t.engine.dbUpdated);
-    } catch (e) { setEngineMsg(fmt(t.engine.installError, { message: String(e) })); }
+    } catch (e) { setEngineMsg(fmt(t.engine.installError, { message: plainError(e, t) })); }
     void refreshState();
   };
   const deepScan = async () => {
@@ -434,7 +477,7 @@ export default function App() {
       await invoke("quarantine_finding", { id: f.id });
       setCleanMsg(fmt(t.scanReal.quarantinedItem, { name: f.name }));
       void refreshState(); void refreshVault();
-    } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+    } catch (e) { setScanError(fmt(t.quarantine.error, { message: plainError(e, t) })); }
   };
   const trustDownload = async () => {
     if (!downloadAlert) return;
@@ -443,7 +486,7 @@ export default function App() {
     try {
       await invoke("trust_finding", { id: f.id });
       setCleanMsg(fmt(t.scanReal.trustedItem, { name: f.name }));
-    } catch (e) { setScanError(fmt(t.quarantine.error, { message: String(e) })); }
+    } catch (e) { setScanError(fmt(t.quarantine.error, { message: plainError(e, t) })); }
     void refreshState();
   };
   const keepDownload = async () => {
@@ -461,7 +504,7 @@ export default function App() {
       if (u) { setUpdateInfo(u); setUpdateDismissed(false); setUpdateMsg(null); }
       else { setUpdateInfo(null); setUpdateMsg(t.settings.updateUpToDate); }
     } catch (e) {
-      setUpdateMsg(fmt(t.settings.updateError, { message: String(e) }));
+      setUpdateMsg(fmt(t.settings.updateError, { message: plainError(e, t) }));
     } finally {
       setCheckingUpdate(false);
     }
@@ -474,7 +517,7 @@ export default function App() {
       setUpdateMsg(t.settings.updateInstalling);
     } catch (e) {
       setUpdatePercent(null);
-      setUpdateMsg(fmt(t.settings.updateError, { message: String(e) }));
+      setUpdateMsg(fmt(t.settings.updateError, { message: plainError(e, t) }));
     }
   };
   const fmtDate = (unix: number) =>
@@ -698,7 +741,7 @@ export default function App() {
       setDrives(found);
       if (found.length === 0) { setScanError(t.usbPrompt.noDrive); setTab("scan"); }
       else void scanUsbDrive(found[0].path);
-    } catch (e) { setScanError(fmt(t.scanReal.error, { message: String(e) })); }
+    } catch (e) { setScanError(fmt(t.scanReal.error, { message: plainError(e, t) })); }
   };
   const openExternal = async (url: string) => {
     try { await invoke("open_url", { url }); }
@@ -1198,6 +1241,22 @@ export default function App() {
               <span className="st"><button className="btn" onClick={() => void copyScanLog()}>
                 {t.scanReal.copyLog}</button></span></div>
             {logMsg && <div className="chk"><span className="tx"><small>{logMsg}</small></span></div>}
+          </fieldset>
+          <fieldset><legend>{t.settings.diagLegend}</legend>
+            <div className="chk"><span className="tx"><small>{t.settings.diagSub}</small>
+              <small>{diag === null || diag.app_ram_mb === null
+                ? t.settings.diagRamUnknown
+                : fmt(t.settings.diagRam, { mb: diag.app_ram_mb.toFixed(1) })}</small>
+              <small>{fmt(t.settings.diagCache, {
+                count: diag?.cache_entries ?? 0,
+                kb: Math.round((diag?.cache_bytes ?? 0) / 1024),
+              })}</small>
+              <small>{diag?.pack_age_days === null || diag?.pack_age_days === undefined
+                ? t.settings.diagPackBuiltin
+                : fmt(t.settings.diagPackAge, { days: diag.pack_age_days })}</small></span>
+              <span className="st"><button className="btn" disabled={!diag} onClick={() => void copyDiagnostics()}>
+                {t.settings.diagCopy}</button></span></div>
+            {diagMsg && <div className="chk"><span className="tx"><small>{diagMsg}</small></span></div>}
           </fieldset>
           <p className="note">{t.settings.engineNote}</p>
         </>)}

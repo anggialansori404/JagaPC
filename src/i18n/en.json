@@ -98,7 +98,7 @@
     "scanUsb": "Scan Flash Drive",
     "scanQuick": "Quick PC Scan",
     "updateDb": "Update Database",
-    "clean": "Clean & Restore My Files",
+    "clean": "Clean & Bring My Files Back",
     "viewQuarantine": "View Quarantine",
     "ignore": "Ignore",
     "updateNow": "Update Now",
@@ -211,7 +211,16 @@
     "aboutOpen": "About JagaPC",
     "keepWarm": "Keep engine warm",
     "keepWarmSub": "How long the ClamAV engine stays loaded after use before freeing its RAM",
-    "keepWarmMin": "{minutes} minutes"
+    "keepWarmMin": "{minutes} minutes",
+    "diagLegend": "Diagnostics",
+    "diagSub": "For beta reports: how heavy JagaPC is right now.",
+    "diagRam": "App memory (RAM): {mb} MB",
+    "diagRamUnknown": "App memory (RAM): unknown",
+    "diagCache": "Scan cache: {count} files · {kb} KB",
+    "diagPackAge": "Virus database age: {days} days",
+    "diagPackBuiltin": "Virus database: built-in only, not updated yet",
+    "diagCopy": "Copy Diagnostics",
+    "diagCopied": "Diagnostics copied. Paste it into your beta report."
   },
   "statusbar": {
     "database": "Database: built-in · signature pack coming",
@@ -238,7 +247,7 @@
     "colFile": "File",
     "colReason": "Reason",
     "colVerdict": "Status",
-    "cleanRestore": "Clean & Restore",
+    "cleanRestore": "Clean & Bring My Files Back",
     "cleanResult": "{unhidden} files restored · {quarantined} quarantined · {skipped} awaiting your decision",
     "error": "Scan failed: {message}",
     "verdict": {
@@ -343,7 +352,7 @@
   },
   "auditEvent": {
     "scan_finished": "Scan finished",
-    "clean": "Clean & restore",
+    "clean": "Clean & bring my files back",
     "quarantine": "Quarantined",
     "quarantine_restore": "Restored from quarantine",
     "quarantine_delete": "Deleted from quarantine",
@@ -426,5 +435,17 @@
     "visit": "Visit official site",
     "note": "Names and trademarks above belong to their owners. JagaPC is not affiliated with Cisco, Sanesecurity, or abuse.ch.",
     "yara": "YARA (by VirusTotal/Google) — pattern-matching engine; JagaPC starter rules are original, written for Indonesian USB/download threats."
+  },
+  "errors": {
+    "scanRunning": "A scan is already running. Wait for it to finish, or press Cancel first.",
+    "lightMode": "Light mode is on, so the full ClamAV engine is disabled. Turn off Light mode in Settings to use Deep Scan.",
+    "noTargets": "No Downloads, Desktop, or Startup folder was found to scan.",
+    "trustFolder": "Folders cannot be trusted, only files.",
+    "notFound": "That file or folder was not found. It may have been moved, deleted, or quarantined by Windows Defender.",
+    "accessDenied": "Windows refused access. The file may be in use or need administrator rights.",
+    "inUse": "The file is in use by another program. Close it first, then try again.",
+    "network": "Network problem. Check your internet connection, then try again.",
+    "timeout": "The connection timed out. Try again in a moment.",
+    "generic": "Something went wrong. Try again; if it keeps happening, copy the scan log and send it for debugging. ({message})"
   }
 }
