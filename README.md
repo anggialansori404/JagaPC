@@ -1,11 +1,14 @@
 # JagaPC
 
-**Antivirus lapisan kedua untuk PC Indonesia** — proteksi flashdisk USB
-dan file unduhan, dengan Windows Defender tetap sebagai antivirus
-utama. Pekerjaan Smadav, arsitektur modern.
+[Bahasa Indonesia](README.md) · [English](README.en.md)
 
-*Second-layer antivirus for Indonesian PCs: USB + download protection,
-Windows Defender stays the main antivirus.*
+**Antivirus lapisan kedua untuk semua PC Windows** — proteksi
+flashdisk USB dan file unduhan, dengan Windows Defender tetap
+sebagai antivirus utama. Lahir di Indonesia, tempat virus shortcut
+flashdisk masih jadi masalah sehari-hari di warnet, sekolah, dan
+kantor kecil — tapi ancaman yang sama ada di mana-mana, jadi
+JagaPC dibuat untuk siapa saja. Antarmuka dwibahasa: Bahasa
+Indonesia + English.
 
 ![JagaPC](mockups/icon/jagapc-shield-j-192.png)
 
@@ -35,7 +38,7 @@ Windows Defender stays the main antivirus.*
 ## Fitur
 
 - Scan cepat (Downloads + Desktop + Startup), scan flashdisk, scan
-  folder pilihan, dengan filter tingkat bahaya dan daftar deteksi
+  folder pilihan (ada pemilih folder bawaan Windows), dengan filter tingkat bahaya dan daftar deteksi
   dalam modal
 - Aturan lokal: shortcut worm, autorun.inf, atribut hidden/system,
   ekstensi ganda (`invoice.pdf.exe`), script dropper, penyamaran
@@ -48,8 +51,9 @@ Windows Defender stays the main antivirus.*
   tanda tangan rusak justru ditandai
 - Daftar **Percaya** per file (berbasis SHA-256, bisa dicabut) untuk
   program buatan sendiri yang belum bertanda tangan
-- Karantina vault yang bisa dikembalikan, log audit + ekspor CSV,
-  tombol **Salin Log Scan** untuk laporan debug
+- Karantina vault terenkripsi yang bisa dikembalikan, log audit
+  anti-utak-atik (rantai hash) + ekspor CSV, tombol
+  **Salin Log Scan** untuk laporan debug
 - Mesin scan lengkap **ClamAV opsional** (pin versi terbaru, saat ini
   1.5.5): diunduh & dikelola JagaPC ke app data, jalan hanya saat
   scan lengkap, berhenti sendiri dan membebaskan RAM
@@ -118,13 +122,15 @@ teknologi berikut bukan buatan kami:
   [abuse.ch](https://abuse.ch) — hash sampel malware paling baru.
 - **[YARA](https://virustotal.github.io/yara/)** (VirusTotal/Google,
   BSD-3-Clause) — mesin pencocokan pola; aturan awal di
-  `signatures/yara/` ditulis sendiri untuk ancaman Indonesia.
+  `signatures/yara/` ditulis sendiri, berawal dari ancaman yang
+  umum di Indonesia dan relevan di mana pun.
 - **[Tauri](https://tauri.app)**, **[Rust](https://www.rust-lang.org)**,
   dan **[React](https://react.dev)** — fondasi aplikasi desktop ini
   (MIT/Apache-2.0).
 
-Ditambah tanda tangan JagaPC sendiri untuk ancaman khas Indonesia,
-misalnya virus shortcut flashdisk. Nama dan merek di atas milik
+Ditambah tanda tangan JagaPC sendiri untuk ancaman yang berawal
+khas Indonesia — misalnya virus shortcut flashdisk — yang kini
+menyebar ke mana-mana. Nama dan merek di atas milik
 pemiliknya masing-masing; JagaPC tidak berafiliasi dengan Cisco,
 Sanesecurity, maupun abuse.ch. Kredit yang sama tampil di dalam
 aplikasi: menu Bantuan → Kredit & Lisensi.
