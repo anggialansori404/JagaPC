@@ -1016,9 +1016,10 @@ export default function App() {
             </div>
           </fieldset>
           <fieldset><legend>{t.scanReal.legend}</legend>
-            <div className="chk"><span className="tx"><b>{t.scanReal.pathLabel}</b></span>
-              <span className="st"><span className="actions">
-                <input ref={pathInputRef} className="pathinput" value={scanPath} placeholder={t.scanReal.pathPlaceholder}
+            <div className="scanpath">
+              <label htmlFor="scan-path">{t.scanReal.pathLabel}</label>
+              <div className="scanpathrow">
+                <input id="scan-path" ref={pathInputRef} className="pathinput" value={scanPath} placeholder={t.scanReal.pathPlaceholder}
                   onChange={(e) => setScanPath(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && scanPath.trim()) void runScanCommand("scan_path", { path: scanPath.trim() }); }} />
                 <button className="btn" disabled={scanning} onClick={() => void pickFolder()}>
@@ -1028,7 +1029,8 @@ export default function App() {
                   onClick={() => void runScanCommand("scan_path", { path: scanPath.trim() })}>
                   <BtnIcon name="usb" />{scanning ? t.scanReal.scanning : t.scanReal.scanNow}
                 </button>
-              </span></span></div>
+              </div>
+            </div>
           </fieldset>
           <fieldset><legend>{t.scanReal.deepLegend}</legend>
             <div className="chk"><span className="tx"><small>{t.scanReal.deepSub}</small></span>

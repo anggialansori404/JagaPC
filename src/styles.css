@@ -50,7 +50,14 @@ h1{font-size:17px;margin:2px 0 5px;color:#083344}
 .statusbar div{border:1px solid #C9C4B8;background:#F5F3EC;color:#1A1A1A;padding:5px 10px;line-height:1.45;box-shadow:inset 0 1px 2px rgba(0,0,0,.08)}
 .dot{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px}
 @media(max-width:560px){.lamp{margin-left:0;width:100%}.tabs button{font-size:11.5px}}
-.pathinput{font-family:inherit;font-size:13px;padding:7px 10px;border:1px solid #7A8A91;background:#fff;color:#1A1A1A;border-radius:3px;min-width:280px;box-shadow:inset 0 1px 2px rgba(0,0,0,.08)}
+/* Classic sunken edit field: full width, inset bevel like the status-bar panels */
+.pathinput{font-family:inherit;font-size:13px;padding:7px 10px;border:1px solid #7A8A91;background:#fff;color:#1A1A1A;border-radius:2px;width:100%;min-width:0;box-shadow:inset 1px 1px 2px rgba(0,0,0,.18),inset -1px -1px 0 #F5F3EC}
+.pathinput:focus{outline:1px dotted #083344;outline-offset:-3px}
+.scanpath{display:flex;flex-direction:column;gap:7px;padding:6px 0}
+.scanpath label{font-size:13.5px;font-weight:700;color:#1A1A1A}
+.scanpathrow{display:flex;gap:8px;flex-wrap:wrap}
+.scanpathrow .pathinput{flex:1 1 320px}
+.scanpathrow .btn{flex:none}
 .btn:disabled{opacity:.55;cursor:default}
 .menuitem{position:relative;display:inline-block}
 .dropdown{position:absolute;left:0;top:100%;z-index:60;display:flex;flex-direction:column;min-width:210px;background:#F5F3EC;border:1px solid #7A8A91;box-shadow:3px 3px 0 rgba(0,0,0,.22);padding:3px}
