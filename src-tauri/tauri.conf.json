@@ -20,6 +20,20 @@
         "minHeight": 520,
         "resizable": true,
         "visible": false
+      },
+      {
+        "label": "splash",
+        "title": "JagaPC",
+        "url": "splash.html",
+        "width": 340,
+        "height": 146,
+        "resizable": false,
+        "decorations": false,
+        "center": true,
+        "visible": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "focus": true
       }
     ],
     "security": {

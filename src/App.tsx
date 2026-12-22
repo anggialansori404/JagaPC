@@ -157,7 +157,6 @@ export default function App() {
   const [diag, setDiag] = useState<Diagnostics | null>(null);
   const [diagMsg, setDiagMsg] = useState<string | null>(null);
   const [modal, setModal] = useState<null | "trusted" | "findings" | "about" | "changelog" | "credits">(null);
-  const [splash, setSplash] = useState<null | { stage: string; version: string }>(null);
   const [menuOpen, setMenuOpen] = useState<null | "file" | "scan" | "tools" | "help">(null);
   const [trustSearch, setTrustSearch] = useState("");
   const [findingSearch, setFindingSearch] = useState("");
@@ -320,30 +319,6 @@ export default function App() {
     ];
     return () => { unlisteners.forEach((p) => void p.then((f) => f())); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  // Mini splash: manual launch / first run / after update only.
-  // Backend gate (launch_info) returns show_splash=false on the
-  // silent autostart boot, so tray boot never flashes it.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const info = await invoke<{ show_splash: boolean; version: string }>("launch_info");
-        if (!info.show_splash || cancelled) return;
-        setSplash({ stage: "checking", version: info.version });
-        const started = Date.now();
-        const result = await Promise.race([
-          invoke<string>("splash_db_check"),
-          new Promise<string>((r) => setTimeout(() => r("offline"), 20000)),
-        ]).catch(() => "offline");
-        if (cancelled) return;
-        setSplash({ stage: result, version: info.version });
-        const wait = Math.max(450, 1100 - (Date.now() - started));
-        setTimeout(() => { if (!cancelled) setSplash(null); }, wait);
-      } catch { /* browser dev: no splash */ }
-    })();
-    return () => { cancelled = true; };
   }, []);
 
   // Sync resolved locale to backend once settings load (tray language).
@@ -882,27 +857,6 @@ export default function App() {
 
   return (
     <div className="win">
-      {splash && (
-        <div className="splashwrap" role="status" aria-live="polite">
-          <div className="splashcard">
-            <div className="splashhead">
-              <ShieldJ size={38} />
-              <div><div className="splashname">{t.app.name}</div>
-              <div className="splashtag">{t.splash.tagline}</div></div>
-              <div className="splashver">v{splash.version}</div>
-            </div>
-            <div className="splashbody">
-              <div className="splashtitle">{t.splash.title}</div>
-              <div className="splashbar"><i style={{ width: `${splash.stage === "checking" ? (packPercent ?? 18) : 100}%` }} /></div>
-              <div className="splashstage">{splash.stage === "checking"
-                ? (packPercent !== null && packPercent > 0
-                    ? fmt(t.splash.downloading, { percent: packPercent })
-                    : t.splash.checking)
-                : (t.splash as Record<string, string>)[splash.stage] ?? t.splash.current}</div>
-            </div>
-          </div>
-        </div>
-      )}
       <div className="menu" onMouseLeave={() => setMenuOpen(null)}>
         {([
           ["file", t.menu.file, [

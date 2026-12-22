@@ -70,6 +70,9 @@ struct AppState {
     checked_downloads: Mutex<std::collections::HashSet<(String, String)>>,
     /// Target from Explorer context menu (--scan-path), consumed by UI.
     pending_scan: Mutex<Option<String>>,
+    /// True while the dedicated splash window owns a manual launch;
+    /// main stays hidden until splash_done (or the watchdog) fires.
+    splash_pending: AtomicBool,
 }
 
 impl AppState {
@@ -89,6 +92,7 @@ impl AppState {
             pending_downloads: Mutex::new(HashMap::new()),
             checked_downloads: Mutex::new(std::collections::HashSet::new()),
             pending_scan: Mutex::new(None),
+            splash_pending: AtomicBool::new(false),
         }
     }
     fn save(&self) {
@@ -1715,9 +1719,7 @@ fn splash_decision(hidden: bool, first_run: bool, last_seen: &str, current: &str
     (!hidden, updated || first_run)
 }
 
-#[tauri::command]
-fn launch_info(state: State<'_, Arc<AppState>>) -> LaunchInfo {
-    let hidden = start_hidden(&std::env::args().collect::<Vec<_>>());
+fn prepare_launch(state: &AppState, hidden: bool) -> LaunchInfo {
     let current = env!("CARGO_PKG_VERSION").to_string();
     let (first_run, last_seen) = {
         let p = state.persisted.lock().unwrap();
@@ -1729,6 +1731,20 @@ fn launch_info(state: State<'_, Arc<AppState>>) -> LaunchInfo {
         state.save();
     }
     LaunchInfo { show_splash, first_run, updated, version: current }
+}
+
+#[tauri::command]
+fn launch_info(state: State<'_, Arc<AppState>>) -> LaunchInfo {
+    let hidden = start_hidden(&std::env::args().collect::<Vec<_>>());
+    prepare_launch(state.inner().as_ref(), hidden)
+}
+
+/// Splash stages finished: reveal main, then close the splash window.
+/// Guarded by splash_pending: the hidden splash webview also loads on
+/// silent autostart, and its completion must never reveal main there.
+#[tauri::command]
+fn splash_done(app: AppHandle) {
+    finish_splash_if_pending(&app);
 }
 
 /// Splash database stage: check for a newer pack, download only
@@ -1801,10 +1817,7 @@ fn spawn_usb_watch(app: AppHandle) {
             if !enabled || mode == state::UsbMode::Off {
                 continue;
             }
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            show_main(&app);
             for drive in inserted {
                 let _ = app.emit("usb-inserted", &drive);
             }
@@ -1865,11 +1878,38 @@ fn spawn_daemon_reaper(app: AppHandle) {
     });
 }
 
-fn show_main(app: &AppHandle) {
+fn dismiss_splash(app: &AppHandle) {
+    if let Some(state) = app.try_state::<Arc<AppState>>() {
+        state.splash_pending.store(false, Ordering::SeqCst);
+    }
+    if let Some(splash) = app.get_webview_window("splash") {
+        let _ = splash.close();
+    }
+}
+
+fn reveal_main(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
         let _ = window.set_focus();
     }
+}
+
+fn finish_splash_if_pending(app: &AppHandle) -> bool {
+    let was_pending = app
+        .try_state::<Arc<AppState>>()
+        .is_some_and(|s| s.splash_pending.swap(false, Ordering::SeqCst));
+    if was_pending {
+        reveal_main(app);
+        if let Some(splash) = app.get_webview_window("splash") {
+            let _ = splash.close();
+        }
+    }
+    was_pending
+}
+
+fn show_main(app: &AppHandle) {
+    dismiss_splash(app);
+    reveal_main(app);
 }
 
 
@@ -1982,7 +2022,8 @@ pub fn run() {
             open_url,
             take_pending_scan,
             launch_info,
-            splash_db_check
+            splash_db_check,
+            splash_done
         ])
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             show_main(app);
@@ -2070,11 +2111,38 @@ pub fn run() {
                 })
                 .build(app)?;
             state.reload_pack();
-            // Window starts hidden in config (no boot flash); show it
-            // unless this is the silent autostart launch. The Run key
+            // Both windows start hidden in config (no boot flash).
+            // Silent autostart shows neither. A manual launch shows
+            // only the dedicated frameless splash window first; main
+            // stays hidden until splash_done reveals it. The Run key
             // sync above also upgrades old entries to add --hidden.
-            if !start_hidden(&std::env::args().collect::<Vec<_>>()) {
-                show_main(app.handle());
+            let hidden = start_hidden(&std::env::args().collect::<Vec<_>>());
+            if !hidden {
+                let info = prepare_launch(state.inner().as_ref(), hidden);
+                if info.show_splash {
+                    if let Some(splash) = app.get_webview_window("splash") {
+                        state.splash_pending.store(true, Ordering::SeqCst);
+                        let _ = splash.center();
+                        let _ = splash.show();
+                        let _ = splash.set_focus();
+                        // Watchdog: a broken splash webview must never
+                        // strand a manual launch in the tray.
+                        let app_handle = app.handle().clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_secs(22));
+                            let pending = app_handle
+                                .try_state::<Arc<AppState>>()
+                                .is_some_and(|s| s.splash_pending.load(Ordering::SeqCst));
+                            if pending {
+                                finish_splash_if_pending(&app_handle);
+                            }
+                        });
+                    } else {
+                        show_main(app.handle());
+                    }
+                } else {
+                    show_main(app.handle());
+                }
             }
             spawn_usb_watch(app.handle().clone());
             spawn_download_watch(app.handle().clone());
@@ -2084,9 +2152,23 @@ pub fn run() {
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                // Close-to-tray: protection keeps running in the tray.
-                api.prevent_close();
-                let _ = window.hide();
+                if window.label() == "main" {
+                    // Close-to-tray: protection keeps running in the tray.
+                    api.prevent_close();
+                    let _ = window.hide();
+                } else if window.label() == "splash" {
+                    // Alt+F4 on the splash: reveal main instead of
+                    // stranding the manual launch. Backend-initiated
+                    // close already cleared splash_pending, so this
+                    // cannot recurse through show_main/dismiss_splash.
+                    let app = window.app_handle();
+                    let was_pending = app
+                        .try_state::<Arc<AppState>>()
+                        .is_some_and(|s| s.splash_pending.swap(false, Ordering::SeqCst));
+                    if was_pending {
+                        reveal_main(app);
+                    }
+                }
             }
         })
         .run(tauri::generate_context!())

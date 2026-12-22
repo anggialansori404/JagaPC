@@ -83,8 +83,8 @@ h1{font-size:17px;margin:2px 0 5px;color:#083344}
 .changelog p{margin:4px 0 8px}
 
 /* Mini splash (manual/first/update only; never silent boot) */
-.splashwrap{position:fixed;inset:0;z-index:90;background:#ECE9E2;display:flex;align-items:center;justify-content:center;padding:18px}
-.splashcard{width:340px;max-width:100%;background:#fff;color:#102A43;border:2px solid #083344;box-shadow:3px 3px 0 #9DB3AD;font-family:Tahoma,sans-serif}
+.splashpage{width:100vw;height:100vh;overflow:hidden;background:#fff}
+.splashcard{width:100%;height:100%;background:#fff;color:#102A43;border:2px solid #083344;font-family:Tahoma,sans-serif}
 .splashhead{background:#083344;color:#fff;padding:12px 14px;display:flex;gap:10px;align-items:center}
 .splashname{font-size:20px;font-weight:700;line-height:1;color:#fff}
 .splashtag{color:#B7E4D7;font-size:10px;margin-top:3px}
