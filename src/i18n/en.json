@@ -235,7 +235,7 @@
   "todo": {
     "legend": "To Do",
     "updateDb": "Update virus database",
-    "updateDbSub": "Small download, about 2 MB"
+    "updateDbSub": "Small download, about 9 MB"
   },
   "scanReal": {
     "legend": "Scan Folder / Drive",

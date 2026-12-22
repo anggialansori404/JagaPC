@@ -235,7 +235,7 @@
   "todo": {
     "legend": "Yang Perlu Dilakukan",
     "updateDb": "Update database virus",
-    "updateDbSub": "Ukuran unduhan kecil, sekitar 2 MB"
+    "updateDbSub": "Ukuran unduhan kecil, sekitar 9 MB"
   },
   "scanReal": {
     "legend": "Scan Folder / Drive",
