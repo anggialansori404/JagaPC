@@ -73,6 +73,7 @@ interface Diagnostics {
 }
 interface Progress { scanned_files: number; total_files?: number; scanned_dirs: number; findings: number; current_path: string }
 interface Drive { path: string; label: string }
+interface EjectResult { drive: string; status: string; detail: string | null }
 
 const fmt = (tpl: string, vars: Record<string, string | number>) =>
   tpl.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ""));
@@ -127,6 +128,8 @@ export default function App() {
   const [cleanMsg, setCleanMsg] = useState<string | null>(null);
   const [usbPrompt, setUsbPrompt] = useState<Drive | null>(null);
   const [drives, setDrives] = useState<Drive[]>([]);
+  const [ejectResult, setEjectResult] = useState<EjectResult | null>(null);
+  const [ejecting, setEjecting] = useState<string | null>(null);
   const [vault, setVault] = useState<QuarantineItem[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
   const [vaultMsg, setVaultMsg] = useState<string | null>(null);
@@ -233,6 +236,46 @@ export default function App() {
   const scanUsbDrive = useCallback((drive: string) =>
     runScanCommand("scan_usb", { drive }), [runScanCommand]);
 
+  const refreshDrives = useCallback(async () => {
+    try { setDrives(await invoke<Drive[]>("list_removable_drives")); }
+    catch { /* browser dev */ }
+  }, []);
+
+  // Plain-language eject outcome, rendered from the stored result
+  // so it always follows the current UI language; raw OS detail
+  // only appended on hard failure so beta reports stay debuggable.
+  const ejectText = (r: EjectResult): string => {
+    const vars = { drive: r.drive };
+    return r.status === "ejected" ? fmt(t.eject.success, vars)
+      : r.status === "in_use" ? fmt(t.eject.inUse, vars)
+      : r.status === "refused" ? fmt(t.eject.refused, vars)
+      : r.status === "not_found" ? fmt(t.eject.notFound, vars)
+      : r.status === "not_removable" ? fmt(t.eject.notRemovable, vars)
+      : r.status === "unsupported" ? t.eject.unsupported
+      : r.status === "busy" ? t.eject.busy
+      : r.status === "invalid" ? t.eject.invalid
+      : fmt(t.eject.failed, vars) + (r.detail ? ` (${r.detail})` : "");
+  };
+  const showEjectResult = useCallback((r: EjectResult) => {
+    setEjectResult(r);
+    if (r.status === "ejected") setModal(null);
+  }, []);
+
+  const ejectDrive = useCallback(async (drive: Drive) => {
+    if (ejecting) return;
+    setEjecting(drive.label);
+    setEjectResult(null);
+    try {
+      const r = await invoke<EjectResult>("eject_usb_drive", { drive: drive.path });
+      showEjectResult(r);
+    } catch (e) {
+      showEjectResult({ drive: drive.label, status: "failed", detail: plainError(e, t) });
+    } finally {
+      setEjecting(null);
+      void refreshDrives();
+    }
+  }, [ejecting, showEjectResult, refreshDrives, t]);
+
   // Native folder picker; manual paste in the path field still works.
   const pickFolder = useCallback(async () => {
     try {
@@ -247,6 +290,7 @@ export default function App() {
 
   useEffect(() => {
     void refreshState();
+    void refreshDrives();
     // Explorer context menu first launch: scan the forwarded target.
     invoke<string | null>("take_pending_scan")
       .then((path) => { if (path) void runScanCommand("scan_path", { path }); })
@@ -271,6 +315,8 @@ export default function App() {
         if (mode === "auto") void scanUsbDrive(e.payload.path);
         else if (mode === "ask") setUsbPrompt(e.payload);
       }),
+      listen<Drive[]>("usb-drives-changed", (e) => setDrives(e.payload)),
+      listen<EjectResult>("usb-eject-result", (e) => showEjectResult(e.payload)),
     ];
     return () => { unlisteners.forEach((p) => void p.then((f) => f())); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -803,6 +849,21 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  // Safe-eject button for one drive; label names the drive when
+  // several could be present, plain task wording otherwise.
+  const ejectButton = (drive: Drive, withDrive: boolean) => (
+    <button className="btn" disabled={scanning || ejecting !== null}
+      onClick={() => void ejectDrive(drive)}>
+      <BtnIcon name="eject" />{ejecting === drive.label
+        ? t.eject.ejecting
+        : withDrive ? fmt(t.eject.buttonDrive, { drive: drive.label }) : t.eject.button}
+    </button>
+  );
+  // The removable drive the current report belongs to (scan root on
+  // that drive), when it is still plugged in.
+  const reportDrive = report
+    ? drives.find((d) => report.root.toUpperCase().startsWith(d.label))
+    : undefined;
   const scanButtons = (
     <div className="actions">
       <button className="btn primary" disabled={scanning} onClick={() => void scanFirstUsb()}>
@@ -852,6 +913,10 @@ export default function App() {
           ["scan", t.menu.scan, [
             [t.menu.scanQuick, () => void runScanCommand("scan_quick", {})],
             [t.menu.scanUsb, () => void scanFirstUsb()],
+            ...drives.map((d): [string, () => void] => [
+              fmt(t.eject.buttonDrive, { drive: d.label }),
+              () => void ejectDrive(d),
+            ]),
             [t.menu.deepScan, () => { setTab("scan"); void deepScan(); }],
             [t.menu.updateDb, () => void updateDatabase()],
           ]],
@@ -990,6 +1055,19 @@ export default function App() {
             </div>
           </div>
         )}
+        {ejectResult && (
+          <div className={`alert ${ejectResult.status === "ejected" ? "ok" : "warn"}`}>
+            <div className="ic"><LampIcon state={ejectResult.status === "ejected" ? "ok" : "warn"} /></div>
+            <div>
+              <b>{ejectText(ejectResult)}</b>
+              <div className="actions" style={{ marginTop: 8 }}>
+                <button className="btn" onClick={() => setEjectResult(null)}>
+                  <BtnIcon name="x" />{t.modal.close}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {tab === "home" && (<>
           <div className={`alert ${state}`}>
@@ -1046,6 +1124,15 @@ export default function App() {
               {cleanMsg && <p className="note">{cleanMsg}</p>}
             </>) : scanButtons}
             {dbMsg && <p className="note">{dbMsg}</p>}
+            {drives.length > 0 && (
+              <fieldset><legend>{t.eject.legend}</legend>
+                {drives.map((d) => (
+                  <div className="chk" key={d.path}>
+                    <span className="tx"><b>{fmt(t.eject.drivePresent, { drive: d.label })}</b>
+                      <small>{t.eject.drivePresentSub}</small></span>
+                    <span className="st">{ejectButton(d, drives.length > 1)}</span>
+                  </div>))}
+              </fieldset>)}
             {last && <p className="note">{fmt(t.scanReal.lastScan, {
               root: last.root, files: last.scanned_files,
               danger: last.danger_count, caution: last.caution_count,
@@ -1134,6 +1221,9 @@ export default function App() {
                 <button className="btn danger" onClick={runClean}>
                   <BtnIcon name="broom" />{t.scanReal.cleanRestore}
                 </button>)}
+              {/* Flashdisk scan clean (or cleaned): offer safe eject
+                  right here, while the drive is still plugged in. */}
+              {reportDrive && report.danger_count === 0 && ejectButton(reportDrive, drives.length > 1)}
               <button className="btn" onClick={() => void copyScanLog()}>
                 {t.scanReal.copyLog}</button>
             </div>
@@ -1457,6 +1547,7 @@ export default function App() {
               {modal === "findings" && report && report.findings.length > 0 && (<>
                 <button className="btn danger" onClick={runClean}>
                   <BtnIcon name="broom" />{t.scanReal.cleanRestore}</button>
+                {reportDrive && report.danger_count === 0 && ejectButton(reportDrive, drives.length > 1)}
                 <button className="btn" onClick={() => void copyScanLog()}>{t.scanReal.copyLog}</button>
               </>)}
             </div>)}

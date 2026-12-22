@@ -22,6 +22,9 @@ for anyone. Bilingual interface: English + Bahasa Indonesia.
 - **Flash drives are checked the moment they're plugged in** —
   shortcut viruses are cleaned and your hidden real files are
   brought back.
+- **Safely eject flash drives** — an eject button after a clean
+  scan, on Home, and in the tray menu; if files are still open,
+  JagaPC says so plainly instead of forcing the drive out.
 - **Downloads are checked before you open them** — dangerous files
   get a quarantine offer; unknown files are explained, not used to
   scare you.

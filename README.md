@@ -22,6 +22,9 @@ Indonesia + English.
 
 - **Flashdisk diperiksa begitu dicolok** — virus shortcut dibersihkan,
   file asli yang disembunyikan dimunculkan lagi.
+- **Keluarkan flashdisk dengan aman** — tombol eject setelah scan
+  bersih, di Beranda, dan di menu tray; kalau masih ada file yang
+  terbuka, JagaPC bilang terus terang, bukan memaksa cabut.
 - **Unduhan dicek sebelum dibuka** — file berbahaya ditawari karantina,
   file asing dijelaskan alasannya, bukan ditakut-takuti.
 - **Jujur soal verdict** — Aman / Hati-hati / Berbahaya selalu dengan

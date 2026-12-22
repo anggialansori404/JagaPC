@@ -7,6 +7,19 @@ debug otomatis menambahkan bagian teratas berisi versi, commit, dan
 daftar perubahan build tersebut (dihasilkan CI dari riwayat commit);
 file ini sendiri tetap catatan tonggak yang dikurasi manual.
 
+## [0.9.0] - 2026-12-22
+
+### Ditambah
+- Keluarkan flashdisk dengan aman: tombol "Keluarkan Flashdisk
+  dengan Aman" muncul setelah scan flashdisk bersih/terbersihkan,
+  di Beranda selama flashdisk terpasang, di menu Scan, dan di menu
+  tray. JagaPC meminta Windows mengeluarkan perangkatnya dengan
+  benar (jalur yang sama dengan "Safely Remove Hardware", dengan
+  cadangan kunci + lepas volume). Kalau masih ada file yang
+  terbuka atau Windows menolak, alasannya dijelaskan dengan bahasa
+  sederhana — flashdisk tidak pernah dipaksa keluar. Hasilnya
+  dicatat di log audit.
+
 ## [0.8.0] - 2026-12-22
 
 ### Ditambah

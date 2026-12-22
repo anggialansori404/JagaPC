@@ -33,11 +33,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{
-    menu::{Menu, MenuItem},
+    menu::{IsMenuItem, Menu, MenuItem},
     tray::TrayIconBuilder,
     AppHandle, Emitter, Manager, State, WindowEvent,
 };
-use usb::RemovableDrive;
+use usb::{EjectResult, RemovableDrive};
 
 /// Headless scan CLI entry (main.rs `scan` subcommand).
 pub fn cli_run(args: &[String]) -> i32 {
@@ -331,22 +331,57 @@ fn tray_icon(protection: ProtectionState) -> tauri::image::Image<'static> {
     tauri::image::Image::from_bytes(bytes).expect("bundled tray icon png")
 }
 
+/// Tray menu item id prefix for safe eject, e.g. "eject:E:".
+const TRAY_EJECT_PREFIX: &str = "eject:";
+
+fn tray_eject_label(lang: &str, drive_label: &str) -> String {
+    if lang.starts_with("id") {
+        format!("Keluarkan Flashdisk ({drive_label}) dengan Aman")
+    } else {
+        format!("Safely Eject Flash Drive ({drive_label})")
+    }
+}
+
+/// Tray menu: open / quick scan / one safe-eject item per removable
+/// drive currently plugged in / quit. Rebuilt on every refresh so
+/// the eject items always match the drives actually present.
+fn build_tray_menu(
+    app: &AppHandle,
+    lang: &str,
+    protection: ProtectionState,
+) -> tauri::Result<Menu<tauri::Wry>> {
+    let (open, quick, quit, _tooltip) = tray_labels(lang, protection);
+    let mut items = vec![
+        MenuItem::with_id(app, "show", open, true, None::<&str>)?,
+        MenuItem::with_id(app, "quick", quick, true, None::<&str>)?,
+    ];
+    for drive in usb::list_removable_drives() {
+        items.push(MenuItem::with_id(
+            app,
+            format!("{TRAY_EJECT_PREFIX}{}", drive.label),
+            tray_eject_label(lang, &drive.label),
+            true,
+            None::<&str>,
+        )?);
+    }
+    items.push(MenuItem::with_id(app, "quit", quit, true, None::<&str>)?);
+    let refs: Vec<&dyn IsMenuItem<tauri::Wry>> = items
+        .iter()
+        .map(|item| item as &dyn IsMenuItem<tauri::Wry>)
+        .collect();
+    Menu::with_items(app, &refs)
+}
+
 fn refresh_tray(app: &AppHandle) {
     let state = app.state::<Arc<AppState>>();
     let (protection, _) = state.protection();
     let lang = state.persisted.lock().unwrap().settings.language.clone();
-    let (open, quick, quit, tooltip) = tray_labels(&lang, protection);
+    let (_open, _quick, _quit, tooltip) = tray_labels(&lang, protection);
     if let Some(tray) = app.tray_by_id("main-tray") {
         let _ = tray.set_icon(Some(tray_icon(protection)));
         let _ = tray.set_tooltip(Some(&tooltip));
-        if let (Ok(a), Ok(b), Ok(c)) = (
-            MenuItem::with_id(app, "show", open, true, None::<&str>),
-            MenuItem::with_id(app, "quick", quick, true, None::<&str>),
-            MenuItem::with_id(app, "quit", quit, true, None::<&str>),
-        ) {
-            if let Ok(menu) = Menu::with_items(app, &[&a, &b, &c]) {
-                let _ = tray.set_menu(Some(menu));
-            }
+        if let Ok(menu) = build_tray_menu(app, &lang, protection) {
+            let _ = tray.set_menu(Some(menu));
         }
     }
 }
@@ -507,6 +542,53 @@ fn update_settings(
 #[tauri::command]
 fn list_removable_drives() -> Vec<RemovableDrive> {
     usb::list_removable_drives()
+}
+
+/// Safe-eject one removable drive, shared by the UI command and the
+/// tray menu. Refuses while a scan is running (ejecting the drive
+/// mid-scan would corrupt the scan and possibly the filesystem).
+/// Audits the outcome and refreshes tray + frontend drive lists.
+/// Blocking; call off the UI thread.
+fn do_eject(app: &AppHandle, drive: &str) -> EjectResult {
+    let state = app.state::<Arc<AppState>>();
+    let result = if state.scanning.load(Ordering::Relaxed) {
+        match usb::parse_drive_letter(drive) {
+            Some(letter) => EjectResult::new(letter, usb::BUSY, None),
+            None => EjectResult {
+                drive: drive.trim().to_string(),
+                status: usb::INVALID.to_string(),
+                detail: None,
+            },
+        }
+    } else {
+        usb::eject_drive(drive)
+    };
+    state.audit_log(
+        if result.status == usb::EJECTED {
+            "usb_ejected"
+        } else {
+            "usb_eject_failed"
+        },
+        serde_json::json!({
+            "drive": result.drive,
+            "status": result.status,
+            "detail": result.detail,
+        }),
+    );
+    let _ = app.emit("usb-drives-changed", usb::list_removable_drives());
+    refresh_tray(app);
+    result
+}
+
+#[tauri::command]
+async fn eject_usb_drive(drive: String, app: AppHandle) -> EjectResult {
+    tauri::async_runtime::spawn_blocking(move || do_eject(&app, &drive))
+        .await
+        .unwrap_or_else(|e| EjectResult {
+            drive: String::new(),
+            status: usb::FAILED.to_string(),
+            detail: Some(e.to_string()),
+        })
 }
 
 #[tauri::command]
@@ -1689,9 +1771,12 @@ async fn splash_db_check(app: AppHandle, state: State<'_, Arc<AppState>>) -> Res
     }
 }
 
-/// USB insertion watch: poll removable drives every 2s; on a new drive
-/// (and protection enabled + mode not Off) show the window and emit
-/// "usb-inserted" — the frontend prompts or auto-scans per usb_mode.
+/// USB insertion watch: poll removable drives every 2s. Any change
+/// (insert or remove/eject) refreshes the tray eject items and the
+/// frontend drive list via "usb-drives-changed". On a new drive
+/// (and protection enabled + mode not Off) also show the window and
+/// emit "usb-inserted" — the frontend prompts or auto-scans per
+/// usb_mode.
 fn spawn_usb_watch(app: AppHandle) {
     std::thread::spawn(move || {
         let mut previous = usb::list_removable_drives();
@@ -1699,7 +1784,12 @@ fn spawn_usb_watch(app: AppHandle) {
             std::thread::sleep(Duration::from_secs(2));
             let current = usb::list_removable_drives();
             let inserted = usb::new_drives(&previous, &current);
-            previous = current;
+            let changed = current != previous;
+            previous = current.clone();
+            if changed {
+                let _ = app.emit("usb-drives-changed", &current);
+                refresh_tray(&app);
+            }
             if inserted.is_empty() {
                 continue;
             }
@@ -1862,6 +1952,7 @@ pub fn run() {
             get_diagnostics,
             update_settings,
             list_removable_drives,
+            eject_usb_drive,
             cancel_scan,
             scan_path,
             scan_quick,
@@ -1939,28 +2030,38 @@ pub fn run() {
             }
             let (protection, _) = state.protection();
             let lang = state.persisted.lock().unwrap().settings.language.clone();
-            let (open, quick, quit, tooltip) = tray_labels(&lang, protection);
-            let menu = Menu::with_items(
-                app,
-                &[
-                    &MenuItem::with_id(app, "show", open, true, None::<&str>)?,
-                    &MenuItem::with_id(app, "quick", quick, true, None::<&str>)?,
-                    &MenuItem::with_id(app, "quit", quit, true, None::<&str>)?,
-                ],
-            )?;
+            let (_open, _quick, _quit, tooltip) = tray_labels(&lang, protection);
+            let menu = build_tray_menu(app.handle(), &lang, protection)?;
             TrayIconBuilder::with_id("main-tray")
                 .icon(tray_icon(protection))
                 .tooltip(&tooltip)
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id.as_ref() {
-                    "show" => show_main(app),
-                    "quick" => {
-                        show_main(app);
-                        let _ = app.emit("tray-quick-scan", ());
+                .on_menu_event(|app, event| {
+                    let id = event.id.as_ref();
+                    match id {
+                        "show" => show_main(app),
+                        "quick" => {
+                            show_main(app);
+                            let _ = app.emit("tray-quick-scan", ());
+                        }
+                        "quit" => app.exit(0),
+                        _ => {
+                            // Safe eject from the tray: show the
+                            // window so the plain-language result
+                            // ("usb-eject-result") is seen, eject
+                            // off-thread (it can take seconds).
+                            if let Some(drive) = id.strip_prefix(TRAY_EJECT_PREFIX) {
+                                show_main(app);
+                                let app = app.clone();
+                                let drive = drive.to_string();
+                                std::thread::spawn(move || {
+                                    let result = do_eject(&app, &drive);
+                                    let _ = app.emit("usb-eject-result", &result);
+                                });
+                            }
+                        }
                     }
-                    "quit" => app.exit(0),
-                    _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let tauri::tray::TrayIconEvent::DoubleClick { .. } = event {

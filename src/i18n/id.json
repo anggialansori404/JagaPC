@@ -357,6 +357,23 @@
     "noDrive": "Tidak ada flashdisk terdeteksi. Colok dulu, lalu coba lagi.",
     "chooseDrive": "Pilih flashdisk"
   },
+  "eject": {
+    "button": "Keluarkan Flashdisk dengan Aman",
+    "buttonDrive": "Keluarkan Flashdisk ({drive}) dengan Aman",
+    "legend": "Flashdisk Terpasang",
+    "drivePresent": "Flashdisk {drive} terpasang",
+    "drivePresentSub": "Selesai memakai? Keluarkan dengan aman dulu sebelum dicabut, supaya file tidak rusak.",
+    "ejecting": "Mengeluarkan…",
+    "success": "Flashdisk {drive} sudah aman dicabut.",
+    "inUse": "Flashdisk {drive} belum bisa dikeluarkan: masih ada file yang terbuka. Tutup dulu file dan jendela folder dari flashdisk itu, lalu coba lagi.",
+    "refused": "Windows menolak mengeluarkan flashdisk {drive}. Tutup aplikasi yang memakai flashdisk itu, lalu coba lagi.",
+    "notFound": "Flashdisk {drive} sudah tidak terpasang.",
+    "notRemovable": "{drive} bukan flashdisk, jadi tidak dikeluarkan.",
+    "unsupported": "Keluarkan flashdisk dengan aman hanya tersedia di Windows.",
+    "failed": "Gagal mengeluarkan flashdisk {drive}. Coba lagi, atau gunakan menu 'Safely Remove Hardware' di Windows.",
+    "busy": "Tunggu scan selesai dulu, baru flashdisk bisa dikeluarkan dengan aman.",
+    "invalid": "Drive flashdisk tidak dikenali."
+  },
   "auditEvent": {
     "scan_finished": "Scan selesai",
     "clean": "Bersihkan & kembalikan file saya",
@@ -377,7 +394,9 @@
     "trust_added": "File dipercaya",
     "trust_revoked": "Kepercayaan file dicabut",
     "cli_danger": "File berbahaya diblokir (scan saat copy)",
-    "ml_shadow_score": "Skor deteksi pola (bayangan)"
+    "ml_shadow_score": "Skor deteksi pola (bayangan)",
+    "usb_ejected": "Flashdisk dikeluarkan dengan aman",
+    "usb_eject_failed": "Flashdisk gagal dikeluarkan"
   },
   "database": {
     "updated": "Database diperbarui: versi {version}, {count} tanda tangan.",

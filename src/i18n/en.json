@@ -357,6 +357,23 @@
     "noDrive": "No flash drive detected. Plug one in, then try again.",
     "chooseDrive": "Choose flash drive"
   },
+  "eject": {
+    "button": "Safely Eject Flash Drive",
+    "buttonDrive": "Safely Eject Flash Drive ({drive})",
+    "legend": "Flash Drive Plugged In",
+    "drivePresent": "Flash drive {drive} is plugged in",
+    "drivePresentSub": "Done using it? Eject it safely before unplugging so files don't get corrupted.",
+    "ejecting": "Ejecting…",
+    "success": "Flash drive {drive} is safe to unplug.",
+    "inUse": "Flash drive {drive} can't be ejected yet: files are still open. Close files and folder windows from that flash drive, then try again.",
+    "refused": "Windows refused to eject flash drive {drive}. Close apps using that flash drive, then try again.",
+    "notFound": "Flash drive {drive} is no longer plugged in.",
+    "notRemovable": "{drive} is not a flash drive, so it was not ejected.",
+    "unsupported": "Safely ejecting a flash drive is only available on Windows.",
+    "failed": "Could not eject flash drive {drive}. Try again, or use Windows' 'Safely Remove Hardware' menu.",
+    "busy": "Wait for the scan to finish before ejecting the flash drive.",
+    "invalid": "That flash drive was not recognized."
+  },
   "auditEvent": {
     "scan_finished": "Scan finished",
     "clean": "Clean & bring my files back",
@@ -377,7 +394,9 @@
     "trust_added": "File trusted",
     "trust_revoked": "File trust revoked",
     "cli_danger": "Dangerous file blocked (scan while copying)",
-    "ml_shadow_score": "Pattern-detection score (shadow)"
+    "ml_shadow_score": "Pattern-detection score (shadow)",
+    "usb_ejected": "Flash drive safely ejected",
+    "usb_eject_failed": "Flash drive eject failed"
   },
   "database": {
     "updated": "Database updated: version {version}, {count} signatures.",

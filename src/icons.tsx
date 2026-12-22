@@ -18,6 +18,7 @@ const P: Record<string, JSX.Element> = {
   stop: (<rect x="6" y="6" width="12" height="12" fill="#DC2626" stroke="#7F1D1D"/>),
   folder: (<><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" fill="#FCD34D" stroke="#92400E" strokeWidth="1.3"/><path d="M3 9h18v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" fill="#FDE68A" stroke="#92400E" strokeWidth="1.3"/></>),
   x: (<path d="M6 6l12 12M18 6L6 18" stroke="#991B1B" strokeWidth="2.6" strokeLinecap="round"/>),
+  eject: (<><path d="M12 4l7 9H5z" fill="#5EEAD4" stroke="#0F766E" strokeWidth="1.6" strokeLinejoin="round"/><rect x="5" y="16.5" width="14" height="3" fill="#0F766E"/></>),
 };
 export const BtnIcon = ({ name }: { name: string }) => (
   <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">{P[name]}</svg>
