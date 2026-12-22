@@ -221,7 +221,12 @@
     "diagPackAge": "Virus database age: {days} days",
     "diagPackBuiltin": "Virus database: built-in only, not updated yet",
     "diagCopy": "Copy Diagnostics",
-    "diagCopied": "Diagnostics copied. Paste it into your beta report."
+    "diagCopied": "Diagnostics copied. Paste it into your beta report.",
+    "mlMode": "Unknown-program pattern detection (ML)",
+    "mlModeSub": "Programs without a publisher signature are scored for resemblance to malware patterns (EMBER2024 model, on this PC only). Shadow mode: the score is only recorded in the log for testing; scan results do not change.",
+    "mlShadow": "Shadow (log only)",
+    "mlOff": "Off",
+    "diagMl": "ML pattern detection: {mode} · models: {models}"
   },
   "statusbar": {
     "database": "Database: built-in · signature pack coming",
@@ -371,7 +376,8 @@
     "app_update_installing": "App update installed",
     "trust_added": "File trusted",
     "trust_revoked": "File trust revoked",
-    "cli_danger": "Dangerous file blocked (scan while copying)"
+    "cli_danger": "Dangerous file blocked (scan while copying)",
+    "ml_shadow_score": "Pattern-detection score (shadow)"
   },
   "database": {
     "updated": "Database updated: version {version}, {count} signatures.",
@@ -436,7 +442,8 @@
     "own": "JagaPC's own signatures for Indonesia-specific threats, such as the flash-drive shortcut worm.",
     "visit": "Visit official site",
     "note": "Names and trademarks above belong to their owners. JagaPC is not affiliated with Cisco, Sanesecurity, or abuse.ch.",
-    "yara": "YARA (by VirusTotal/Google) — pattern-matching engine; JagaPC starter rules are original, written for Indonesian USB/download threats."
+    "yara": "YARA (by VirusTotal/Google) — pattern-matching engine; JagaPC starter rules are original, written for Indonesian USB/download threats.",
+    "ember": "EMBER2024 (Elastic) — unknown-program pattern-detection models for 32/64-bit Windows, Apache-2.0 licensed. The model runs locally on this PC; no file is uploaded."
   },
   "errors": {
     "scanRunning": "A scan is already running. Wait for it to finish, or press Cancel first.",

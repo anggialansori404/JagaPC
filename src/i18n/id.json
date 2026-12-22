@@ -221,7 +221,12 @@
     "diagPackAge": "Umur database virus: {days} hari",
     "diagPackBuiltin": "Database virus: bawaan saja, belum diperbarui",
     "diagCopy": "Salin Diagnostik",
-    "diagCopied": "Diagnostik tersalin. Tempel ke laporan beta kamu."
+    "diagCopied": "Diagnostik tersalin. Tempel ke laporan beta kamu.",
+    "mlMode": "Deteksi pola program asing (ML)",
+    "mlModeSub": "Program tanpa tanda tangan penerbit dinilai kemiripannya dengan pola virus (model EMBER2024, di PC ini saja). Mode bayangan: skor hanya dicatat di log untuk bahan pengujian, hasil scan tidak berubah.",
+    "mlShadow": "Bayangan (catat saja)",
+    "mlOff": "Mati",
+    "diagMl": "Deteksi pola ML: {mode} · model: {models}"
   },
   "statusbar": {
     "database": "Database: bawaan · paket tanda tangan menyusul",
@@ -371,7 +376,8 @@
     "app_update_installing": "Update aplikasi dipasang",
     "trust_added": "File dipercaya",
     "trust_revoked": "Kepercayaan file dicabut",
-    "cli_danger": "File berbahaya diblokir (scan saat copy)"
+    "cli_danger": "File berbahaya diblokir (scan saat copy)",
+    "ml_shadow_score": "Skor deteksi pola (bayangan)"
   },
   "database": {
     "updated": "Database diperbarui: versi {version}, {count} tanda tangan.",
@@ -436,7 +442,8 @@
     "own": "Tanda tangan JagaPC sendiri untuk ancaman khas Indonesia, misalnya virus shortcut flashdisk.",
     "visit": "Kunjungi situs resmi",
     "note": "Nama dan merek di atas milik pemiliknya masing-masing. JagaPC tidak berafiliasi dengan Cisco, Sanesecurity, maupun abuse.ch.",
-    "yara": "YARA (oleh VirusTotal/Google) — mesin pencocokan pola; aturan awal JagaPC ditulis sendiri untuk ancaman flashdisk/unduhan Indonesia."
+    "yara": "YARA (oleh VirusTotal/Google) — mesin pencocokan pola; aturan awal JagaPC ditulis sendiri untuk ancaman flashdisk/unduhan Indonesia.",
+    "ember": "EMBER2024 (Elastic) — model deteksi pola program asing untuk Windows 32/64-bit, berlisensi Apache-2.0. Model berjalan lokal di PC ini; tidak ada file yang diunggah."
   },
   "errors": {
     "scanRunning": "Scan sedang berjalan. Tunggu selesai, atau tekan Berhenti dulu.",

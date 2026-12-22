@@ -5,6 +5,9 @@ mod cli;
 mod contextmenu;
 mod download;
 mod engine;
+mod ml;
+#[allow(clippy::chunks_exact_to_as_chunks, clippy::needless_range_loop, clippy::unnecessary_map_or, clippy::manual_is_multiple_of, clippy::needless_lifetimes, clippy::identity_op, clippy::manual_range_contains)]
+mod ml_features;
 mod proc;
 mod publisher;
 #[allow(dead_code)]
@@ -23,7 +26,7 @@ mod yara_scan;
 
 use quarantine::{AuditEntry, AuditLog, QuarantineItem, RestoreOutcome, Vault};
 use scanner::{CleanReport, CombinedHashes, Finding, Progress, ScanReport, Verdict};
-use state::{derive_state, DownloadMode, PersistedState, ProtectionState, Settings};
+use state::{derive_state, DownloadMode, MlMode, PersistedState, ProtectionState, Settings};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -53,6 +56,8 @@ struct AppState {
     data_dir: Mutex<Option<PathBuf>>,
     /// Loaded signature pack hashes (None = builtin only).
     pack_hashes: Mutex<Option<sigpack::PackHashes>>,
+    /// EMBER2024 ML models from the signature pack (shadow mode).
+    ml_models: Mutex<Arc<ml::MlModels>>,
     /// Runtime engine status (downloading progress etc.).
     engine_status: Mutex<Option<engine::EngineStatus>>,
     daemon: engine::Daemon,
@@ -77,6 +82,7 @@ impl AppState {
             cancel: AtomicBool::new(false),
             data_dir: Mutex::new(None),
             pack_hashes: Mutex::new(None),
+            ml_models: Mutex::new(Arc::new(ml::MlModels::default())),
             engine_status: Mutex::new(None),
             daemon: engine::Daemon::new(),
             download_dir: Mutex::new(None),
@@ -146,8 +152,40 @@ impl AppState {
     }
     fn reload_pack(&self) {
         if let Some(dir) = self.data_path() {
-            let loaded = sigpack::load_installed(&dir).map(|(_, hashes)| hashes);
-            *self.pack_hashes.lock().unwrap() = loaded;
+            let loaded = sigpack::load_installed(&dir);
+            let models = match &loaded {
+                Some((manifest, _)) => ml::MlModels::load_verified(&dir, manifest),
+                None => ml::MlModels::default(),
+            };
+            *self.ml_models.lock().unwrap() = Arc::new(models);
+            *self.pack_hashes.lock().unwrap() = loaded.map(|(_, hashes)| hashes);
+        }
+    }
+    /// ML shadow scorer for a scan: the loaded models when
+    /// ml_mode=shadow, an empty (disabled) set when off. Scores
+    /// are audit-log only; they never change verdicts.
+    fn ml_scorer(&self) -> Arc<ml::MlModels> {
+        if self.persisted.lock().unwrap().settings.ml_mode == MlMode::Shadow {
+            self.ml_models.lock().unwrap().clone()
+        } else {
+            Arc::new(ml::MlModels::default())
+        }
+    }
+    /// Record ML shadow scores in the audit log (the scan log /
+    /// diagnostics record). One event per scored file.
+    fn audit_ml_shadow(&self, context: &str, scores: &[scanner::MlShadowScore]) {
+        for m in scores {
+            self.audit_log(
+                "ml_shadow_score",
+                serde_json::json!({
+                    "context": context,
+                    "name": m.name,
+                    "path": m.path,
+                    "sha256": m.sha256,
+                    "score": m.score,
+                    "model": m.model,
+                }),
+            );
         }
     }
     fn engine_status(&self) -> engine::EngineStatus {
@@ -331,6 +369,9 @@ struct Diagnostics {
     engine_state: String,
     engine_version: Option<String>,
     quarantine_count: usize,
+    /// ML shadow mode ("shadow" | "off") + models loaded from pack.
+    ml_mode: String,
+    ml_models: Vec<String>,
 }
 
 /// Resident set size of this process, MiB. Windows: working set via
@@ -412,6 +453,18 @@ fn get_diagnostics(state: State<'_, Arc<AppState>>) -> Diagnostics {
         engine_state: engine.state,
         engine_version: engine.version,
         quarantine_count: state.vault().map(|v| v.list().len()).unwrap_or(0),
+        ml_mode: match state.persisted.lock().unwrap().settings.ml_mode {
+            MlMode::Shadow => "shadow".to_string(),
+            MlMode::Off => "off".to_string(),
+        },
+        ml_models: state
+            .ml_models
+            .lock()
+            .unwrap()
+            .loaded_names()
+            .into_iter()
+            .map(str::to_string)
+            .collect(),
     }
 }
 
@@ -428,6 +481,7 @@ fn update_settings(
             "usb_protection": settings.usb_protection,
             "usb_mode": format!("{:?}", settings.usb_mode).to_lowercase(),
             "download_mode": format!("{:?}", settings.download_mode).to_lowercase(),
+            "ml_mode": format!("{:?}", settings.ml_mode).to_lowercase(),
             "autostart": settings.autostart,
         }),
     );
@@ -501,19 +555,23 @@ fn run_scan(
     let cache = state
         .data_path()
         .map(|dir| scan_cache::ScanCache::open(&dir, &pack_version));
+    let ml = state.ml_scorer();
     let mut report = match &cache {
-        Some(cache) => scanner::scan_paths_with_cache(
+        Some(cache) => scanner::scan_paths_with_ml(
             &roots,
             &combined,
             &publisher,
             cache,
+            &ml,
             &mut progress,
             &state.cancel,
         ),
-        None => scanner::scan_paths_with_publisher(
+        None => scanner::scan_paths_with_ml(
             &roots,
             &combined,
             &publisher,
+            &scanner::NoCache,
+            &ml,
             &mut progress,
             &state.cancel,
         ),
@@ -524,6 +582,8 @@ fn run_scan(
     drop(pack_guard);
     // User-trusted files (by SHA-256) never appear as findings.
     scanner::apply_trust(&mut report, &state.trusted_hashes());
+    // ML shadow scores: audit/scan log only, never a finding.
+    state.audit_ml_shadow(kind, &report.ml_shadow_scores);
 
     {
         let mut store = state.last_findings.lock().unwrap();
@@ -559,6 +619,12 @@ fn run_scan(
             "caution": report.caution_count,
             "known_publisher": report.known_publisher_count,
             "cached_files": report.cached_files,
+            "ml_shadow_scored": report.ml_shadow_scores.len(),
+            "ml_shadow_max_score": report
+                .ml_shadow_scores
+                .iter()
+                .map(|m| m.score)
+                .fold(None::<f32>, |acc, s| Some(acc.map_or(s, |a| a.max(s)))),
             "cancelled": report.cancelled,
         }),
     );
@@ -1206,6 +1272,9 @@ async fn deep_scan(
         caution_count: 0,
         known_publisher_count: 0,
         findings,
+        // Deep (engine) scan does not shadow-score; ML runs in the
+        // local scanner core only.
+        ml_shadow_scores: Vec::new(),
     };
     {
         let mut store = state.last_findings.lock().unwrap();
@@ -1258,16 +1327,25 @@ fn dismiss_download_alert(id: String, app: AppHandle, state: State<'_, Arc<AppSt
 /// engine when installed AND the user enabled engine-on-download
 /// (default off — clamd costs ~1.2 GB RAM per start).
 fn check_download(app: &AppHandle, state: &Arc<AppState>, path: &Path, mode: DownloadMode) {
-    let findings = {
+    let (findings, ml_scores) = {
         let pack_guard = state.pack_hashes.lock().unwrap();
         let combined = CombinedHashes {
             pack: pack_guard.as_ref(),
         };
-        match scanner::scan_single_file_with_publisher(path, &combined, &state.publisher_check()) {
-            Ok(f) => f,
+        let ml = state.ml_scorer();
+        match scanner::scan_single_file_with_ml(
+            path,
+            &combined,
+            &state.publisher_check(),
+            &ml,
+        ) {
+            Ok(pair) => pair,
             Err(_) => return, // vanished mid-check; nothing to do
         }
     };
+    // Shadow score to the audit log only; the prompt/verdict below
+    // is computed from findings exactly as before ML existed.
+    state.audit_ml_shadow("download", &ml_scores);
     // Dedupe by path+hash: same content never checked twice.
     let sha = scanner::hash_file(path).ok().map(|h| h.sha256_hex());
     if let Some(sha) = &sha {
@@ -1640,6 +1718,7 @@ const ALLOWED_URL_PREFIXES: &[&str] = &[
     "https://bazaar.abuse.ch",
     "https://tauri.app",
     "https://virustotal.github.io/yara",
+    "https://huggingface.co/joyce8/EMBER2024-benchmark-models",
 ];
 
 fn url_allowed(url: &str) -> bool {
@@ -1868,6 +1947,9 @@ mod launch_tests {
         assert!(url_allowed("https://sanesecurity.com"));
         assert!(url_allowed("https://bazaar.abuse.ch"));
         assert!(url_allowed("https://tauri.app"));
+        assert!(url_allowed(
+            "https://huggingface.co/joyce8/EMBER2024-benchmark-models"
+        ));
         assert!(!url_allowed("https://www.clamav.net.evil.example"));
         assert!(!url_allowed("https://evil.example/?x=https://www.clamav.net"));
         assert!(!url_allowed("http://www.clamav.net"));

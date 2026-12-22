@@ -59,12 +59,14 @@ jobs:
               f"(md5 {m['counts']['md5']}, sha1 {m['counts']['sha1']}, "
               f"sha256 {m['counts']['sha256']})",
               f"- hashes.bin: {size} bytes",
+              f"- ML models: {[m['name'] for m in m.get('ml_models', [])]} (EMBER2024, Apache-2.0)",
               f"- Signed: {'yes (ed25519)' if signed else 'NO — unsigned dev pack, SIGPACK_SIGNING_KEY secret not set'}",
               "",
               f"- Sources: {m.get('sources', {})}",
               "",
               "Attribution: ClamAV database, Sanesecurity signatures,",
-              "MalwareBazaar by abuse.ch (when Auth-Key configured).",
+              "MalwareBazaar by abuse.ch (when Auth-Key configured),",
+              "EMBER2024 benchmark models (Apache-2.0) for ML shadow scoring.",
               "Licensing: verify redistribution terms of all sources",
               "before any commercial release.",
           ]
@@ -76,8 +78,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist-sigpack
+          # ML models are optional assets: build_sigpack.py skips a
+          # model whose download failed, and the hash pack must
+          # still publish without it.
+          MODELS=""
+          for f in EMBER2024_Win32.model EMBER2024_Win64.model; do
+            [ -f "$f" ] && MODELS="$MODELS $f"
+          done
           if gh release view sigpack >/dev/null 2>&1; then
-            gh release upload sigpack manifest.json hashes.bin --clobber
+            gh release upload sigpack manifest.json hashes.bin $MODELS --clobber
             if [ -f manifest.sig ]; then
               gh release upload sigpack manifest.sig --clobber
             else
@@ -88,10 +97,10 @@ jobs:
             gh release edit sigpack --notes-file RELEASE_NOTES.md
           else
             if [ -f manifest.sig ]; then
-              gh release create sigpack manifest.json hashes.bin manifest.sig \
+              gh release create sigpack manifest.json hashes.bin manifest.sig $MODELS \
                 --title "Signature pack (rolling)" --notes-file RELEASE_NOTES.md
             else
-              gh release create sigpack manifest.json hashes.bin \
+              gh release create sigpack manifest.json hashes.bin $MODELS \
                 --title "Signature pack (rolling)" --notes-file RELEASE_NOTES.md
             fi
           fi

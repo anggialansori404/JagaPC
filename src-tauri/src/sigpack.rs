@@ -3,8 +3,18 @@
 //! Release (tag `sigpack`). Pack format is produced by
 //! scripts/build_sigpack.py:
 //!   manifest.json  version/date/counts + SHA-256 of hashes.bin
+//!                  + ML model entries (name/file/SHA-256/size)
 //!   hashes.bin     "JGP1" + per-algorithm sorted raw hash sections
+//!   EMBER2024_Win32.model / EMBER2024_Win64.model
+//!                  pretrained LightGBM classifiers (Apache-2.0),
+//!                  verified against the manifest hashes below
 //!   manifest.sig   base64 ed25519 signature over manifest + hashes
+//!
+//! The signature covers the manifest bytes, and the manifest
+//! carries each model's SHA-256, so model files are authenticated
+//! transitively: a tampered model fails its manifest hash check
+//! and is dropped (ML shadow scoring just stays unavailable for
+//! that kind) without rejecting the hash pack itself.
 //!
 //! Unsigned dev packs (built before SIGPACK_SIGNING_KEY was added as a
 //! repo secret) are accepted but reported as signed=false so the UI
@@ -37,6 +47,39 @@ pub struct PackManifest {
     pub hashes_sha256: String,
     pub hashes_size: u64,
     pub signed: bool,
+    /// ML models shipped with this pack (empty for pre-ML packs).
+    #[serde(default)]
+    pub ml_models: Vec<MlModelEntry>,
+}
+
+/// One ML model file in the pack, as listed in the manifest.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MlModelEntry {
+    /// e.g. "EMBER2024_Win64"
+    pub name: String,
+    /// File name inside the pack dir / release assets. Whitelisted
+    /// on use — never trusted as a path.
+    pub file: String,
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// The only model file names a manifest may name. Anything else is
+/// ignored, so a hostile manifest cannot write outside the pack dir.
+pub const ML_MODEL_FILES: [&str; 2] = [
+    crate::ml::WIN32_MODEL_FILE,
+    crate::ml::WIN64_MODEL_FILE,
+];
+
+impl MlModelEntry {
+    pub fn is_known_file(&self) -> bool {
+        ML_MODEL_FILES.contains(&self.file.as_str())
+    }
+    /// Size + SHA-256 match the manifest entry.
+    pub fn verifies(&self, data: &[u8]) -> bool {
+        data.len() as u64 == self.size
+            && format!("{:x}", Sha256::digest(data)) == self.sha256.to_ascii_lowercase()
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
@@ -57,6 +100,9 @@ pub struct PackInfo {
     pub signed: bool,
     /// Older than 7 days (drives the Perlu Perhatian reason).
     pub stale: bool,
+    /// ML model names present in the pack and verified against the
+    /// manifest (diagnostics; empty for pre-ML packs).
+    pub ml_models: Vec<String>,
 }
 
 impl PackInfo {
@@ -68,6 +114,7 @@ impl PackInfo {
             total: 0,
             signed: false,
             stale: false,
+            ml_models: Vec::new(),
         }
     }
 }
@@ -229,11 +276,33 @@ pub fn load_installed(data_dir: &Path) -> Option<(PackManifest, PackHashes)> {
     validate_pack(&manifest_bytes, &hashes_bin, sig.as_deref()).ok()
 }
 
+/// Model entries from the manifest whose files are present in the
+/// pack dir and verify (size + SHA-256). Missing/corrupt/tampered
+/// models are simply absent from the result.
+pub fn verified_ml_models(data_dir: &Path, manifest: &PackManifest) -> Vec<MlModelEntry> {
+    let dir = pack_dir(data_dir);
+    manifest
+        .ml_models
+        .iter()
+        .filter(|entry| entry.is_known_file())
+        .filter(|entry| {
+            fs::read(dir.join(&entry.file))
+                .map(|data| entry.verifies(&data))
+                .unwrap_or(false)
+        })
+        .cloned()
+        .collect()
+}
+
 pub fn pack_info(data_dir: &Path, now_unix: u64) -> PackInfo {
     match load_installed(data_dir) {
         Some((manifest, _)) => PackInfo {
             installed: true,
             stale: now_unix.saturating_sub(manifest.created_at_unix) > 7 * 24 * 3600,
+            ml_models: verified_ml_models(data_dir, &manifest)
+                .into_iter()
+                .map(|e| e.name)
+                .collect(),
             version: Some(manifest.version),
             created_at_unix: Some(manifest.created_at_unix),
             total: manifest.counts.total,
@@ -279,12 +348,29 @@ pub fn download_and_install(
     // Verify before touching the installed pack.
     let (manifest, _hashes) = validate_pack(&manifest_bytes, &hashes_bin, sig.as_deref())?;
 
+    // ML models: download each manifest-listed model and verify it
+    // against the (signed) manifest hash. A model that fails to
+    // download or verify is skipped, never fatal — signature
+    // freshness outranks shadow scoring, and the next daily pack
+    // retries. Only whitelisted file names are fetched/written.
+    let mut model_files: Vec<(String, Vec<u8>)> = Vec::new();
+    for entry in manifest.ml_models.iter().filter(|e| e.is_known_file()) {
+        if let Ok(data) = http_get(&format!("{PACK_BASE_URL}/{}", entry.file), &mut |_, _| {}) {
+            if entry.verifies(&data) {
+                model_files.push((entry.file.clone(), data));
+            }
+        }
+    }
+
     let dir = pack_dir(data_dir);
     let staging = data_dir.join("sigpack-staging");
     let _ = fs::remove_dir_all(&staging);
     fs::create_dir_all(&staging)?;
     fs::write(staging.join("manifest.json"), &manifest_bytes)?;
     fs::write(staging.join("hashes.bin"), &hashes_bin)?;
+    for (file, data) in &model_files {
+        fs::write(staging.join(file), data)?;
+    }
     if let Some(sig) = &sig {
         fs::write(staging.join("manifest.sig"), sig)?;
     }
@@ -362,6 +448,38 @@ mod tests {
         let mut tampered = bin.clone();
         tampered[10] ^= 0xff;
         assert!(validate_pack(&manifest, &tampered, None).is_err());
+    }
+
+    #[test]
+    fn ml_model_entries_verify_and_whitelist() {
+        let bin = sample_hashes_bin();
+        let model = b"tree\nnum_class=1\n".to_vec();
+        let mut manifest: serde_json::Value =
+            serde_json::from_slice(&sample_manifest(&bin, false)).unwrap();
+        manifest["ml_models"] = serde_json::json!([
+            {
+                "name": "EMBER2024_Win64",
+                "file": crate::ml::WIN64_MODEL_FILE,
+                "sha256": format!("{:x}", Sha256::digest(&model)),
+                "size": model.len(),
+            },
+            {
+                "name": "evil",
+                "file": "../evil.model",
+                "sha256": format!("{:x}", Sha256::digest(&model)),
+                "size": model.len(),
+            },
+        ]);
+        let manifest_bytes = manifest.to_string().into_bytes();
+        let (m, _) = validate_pack(&manifest_bytes, &bin, None).unwrap();
+        assert_eq!(m.ml_models.len(), 2);
+        assert!(m.ml_models[0].is_known_file());
+        assert!(m.ml_models[0].verifies(&model));
+        assert!(!m.ml_models[0].verifies(b"tampered model bytes!"));
+        assert!(!m.ml_models[1].is_known_file());
+        // Pre-ML manifests (no ml_models key) still parse.
+        let (old, _) = validate_pack(&sample_manifest(&bin, false), &bin, None).unwrap();
+        assert!(old.ml_models.is_empty());
     }
 
     #[test]

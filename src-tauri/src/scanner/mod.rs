@@ -116,6 +116,55 @@ pub struct ScanReport {
     pub vanished: u64,
     /// Unchanged clean files served from scan cache.
     pub cached_files: u64,
+    /// ML shadow scores (Phase A/B): recorded for the audit/scan
+    /// log + diagnostics only. Never serialized to the UI and
+    /// never part of any verdict — shadow mode must not flag.
+    #[serde(skip)]
+    pub ml_shadow_scores: Vec<MlShadowScore>,
+}
+
+/// One ML shadow score for an unsigned/broken-signature PE file.
+#[derive(Debug, Clone)]
+pub struct MlShadowScore {
+    pub path: String,
+    pub name: String,
+    pub sha256: Option<String>,
+    /// Malware probability in (0, 1) from the EMBER2024 model.
+    pub score: f32,
+    /// Model that produced it, e.g. "EMBER2024_Win64".
+    pub model: &'static str,
+}
+
+/// A raw ML score + which model produced it (crate::ml).
+#[derive(Debug, Clone, Copy)]
+pub struct MlScore {
+    pub score: f32,
+    pub model: &'static str,
+}
+
+/// ML shadow-scoring abstraction — crate::ml::MlModels implements
+/// this over the EMBER2024 models from the signature pack; tests
+/// inject fixed scores. Scoring must never influence findings.
+pub trait ShadowScorer: Send + Sync {
+    fn enabled(&self) -> bool {
+        true
+    }
+    fn score_pe(&self, data: &[u8]) -> Option<MlScore>;
+}
+
+/// No ML scoring (ml_mode=off, no models in pack, unit tests).
+/// Per-entry evaluation outcome: findings, known-publisher delta,
+/// cached delta, ML shadow scores.
+type EvalOutcome = (Vec<Finding>, u64, u64, Vec<MlShadowScore>);
+
+pub struct NoShadowScorer;
+impl ShadowScorer for NoShadowScorer {
+    fn enabled(&self) -> bool {
+        false
+    }
+    fn score_pe(&self, _data: &[u8]) -> Option<MlScore> {
+        None
+    }
 }
 
 /// Authenticode publisher verdict for a Windows-runnable file.
@@ -603,9 +652,11 @@ fn evaluate_dir(
     hashes: &dyn HashLookup,
     publisher: &dyn PublisherCheck,
     cache: &dyn CleanCache,
+    ml: &dyn ShadowScorer,
     known_publisher: &mut u64,
     cached_files: &mut u64,
     out: &mut Vec<Finding>,
+    ml_out: &mut Vec<MlShadowScore>,
 ) {
     let ctx = dir_context(entries.to_vec(), is_scan_root);
     let threads = std::thread::available_parallelism()
@@ -613,28 +664,33 @@ fn evaluate_dir(
         .unwrap_or(1);
     if threads <= 1 || ctx.entries.len() < 8 {
         for e in &ctx.entries {
-            let (mut f, k, c) = eval_entry(&ctx, scan_root, e, hashes, publisher, cache);
+            let (mut f, k, c, mut m) =
+                eval_entry(&ctx, scan_root, e, hashes, publisher, cache, ml);
             out.append(&mut f);
+            ml_out.append(&mut m);
             *known_publisher += k;
             *cached_files += c;
         }
         return;
     }
     let chunk = ctx.entries.len().div_ceil(threads);
-    let results: Vec<(Vec<Finding>, u64, u64)> = std::thread::scope(|scope| {
+    let results: Vec<EvalOutcome> =
+        std::thread::scope(|scope| {
         let handles: Vec<_> = ctx
             .entries
             .chunks(chunk)
             .map(|part| {
                 let ctx = &ctx;
                 scope.spawn(move || {
-                    let mut acc: (Vec<Finding>, u64, u64) = (Vec::new(), 0, 0);
+                    let mut acc: EvalOutcome =
+                        (Vec::new(), 0, 0, Vec::new());
                     for e in part {
-                        let (mut f, k, c) =
-                            eval_entry(ctx, scan_root, e, hashes, publisher, cache);
+                        let (mut f, k, c, mut m) =
+                            eval_entry(ctx, scan_root, e, hashes, publisher, cache, ml);
                         acc.0.append(&mut f);
                         acc.1 += k;
                         acc.2 += c;
+                        acc.3.append(&mut m);
                     }
                     acc
                 })
@@ -645,10 +701,11 @@ fn evaluate_dir(
             .map(|h| h.join().unwrap_or_default())
             .collect()
     });
-    for (mut f, k, c) in results {
+    for (mut f, k, c, mut m) in results {
         out.append(&mut f);
         *known_publisher += k;
         *cached_files += c;
+        ml_out.append(&mut m);
     }
 }
 
@@ -663,7 +720,8 @@ fn eval_entry(
     hashes: &dyn HashLookup,
     publisher: &dyn PublisherCheck,
     cache: &dyn CleanCache,
-) -> (Vec<Finding>, u64, u64) {
+    ml: &dyn ShadowScorer,
+) -> EvalOutcome {
     let hidden_names = &ctx.hidden_names;
     let worm_pattern = ctx.worm_pattern;
     let lnk_count = ctx.lnk_count;
@@ -672,6 +730,7 @@ fn eval_entry(
     let mut out: Vec<Finding> = Vec::new();
     let mut known_publisher: u64 = 0;
     let mut cached_files: u64 = 0;
+    let mut ml_scores: Vec<MlShadowScore> = Vec::new();
 
         let ext = ext_of(&e.name);
         let lower = e.name.to_ascii_lowercase();
@@ -1003,6 +1062,34 @@ fn eval_entry(
                     }
                 }
             }
+            // ML shadow scoring (Phase A/B): unsigned or
+            // broken-signature PE <= 16 MB, scored from the same
+            // single-pass buffer as hash+YARA. Valid-publisher
+            // programs are never scored; cache-clean files are
+            // skipped (no buffer was read). The score is recorded
+            // for the audit/scan log only — it must not create a
+            // finding, change a verdict, or block clean-caching.
+            if ml.enabled()
+                && !from_cache
+                && e.size <= crate::ml::ML_MAX_BYTES
+                && content
+                    .as_deref()
+                    .is_some_and(|d| d.starts_with(b"MZ"))
+                && !matches!(
+                    publisher.check(&e.path, sha.as_deref()),
+                    PublisherVerdict::Valid { .. }
+                )
+            {
+                if let Some(scored) = content.as_deref().and_then(|d| ml.score_pe(d)) {
+                    ml_scores.push(MlShadowScore {
+                        path: e.path.to_string_lossy().into_owned(),
+                        name: e.name.clone(),
+                        sha256: sha.clone(),
+                        score: scored.score,
+                        model: scored.model,
+                    });
+                }
+            }
             // Record finding-free hashed files for the next rescan.
             // Danger/caution (flagged) are never cached as clean.
             if !flagged && !from_cache {
@@ -1011,7 +1098,7 @@ fn eval_entry(
                 }
             }
         }
-    (out, known_publisher, cached_files)
+    (out, known_publisher, cached_files, ml_scores)
 }
 
 /// Worst verdict among findings (Aman when none).
@@ -1038,6 +1125,18 @@ pub fn scan_single_file_with_publisher(
     hashes: &dyn HashLookup,
     publisher: &dyn PublisherCheck,
 ) -> io::Result<Vec<Finding>> {
+    Ok(scan_single_file_with_ml(path, hashes, publisher, &NoShadowScorer)?.0)
+}
+
+/// Like scan_single_file_with_publisher, plus ML shadow scores for
+/// the audit log (download watcher). Findings are identical either
+/// way — shadow scores never flag.
+pub fn scan_single_file_with_ml(
+    path: &Path,
+    hashes: &dyn HashLookup,
+    publisher: &dyn PublisherCheck,
+    ml: &dyn ShadowScorer,
+) -> io::Result<(Vec<Finding>, Vec<MlShadowScore>)> {
     let meta = fs::symlink_metadata(path)?;
     let entry = Entry {
         path: path.to_path_buf(),
@@ -1054,7 +1153,8 @@ pub fn scan_single_file_with_publisher(
     let mut findings = Vec::new();
     let mut known_publisher = 0;
     let mut cached = 0;
-    evaluate_dir(std::slice::from_ref(&entry), root, false, hashes, publisher, &NoCache, &mut known_publisher, &mut cached, &mut findings);
+    let mut ml_scores = Vec::new();
+    evaluate_dir(std::slice::from_ref(&entry), root, false, hashes, publisher, &NoCache, ml, &mut known_publisher, &mut cached, &mut findings, &mut ml_scores);
     let already_hash_flagged = findings.iter().any(|f| f.rule_id == "hash_known_bad");
     if !already_hash_flagged && entry.size <= HASH_MAX_BYTES {
         if let Ok(digests) = hash_file(path) {
@@ -1073,7 +1173,7 @@ pub fn scan_single_file_with_publisher(
             }
         }
     }
-    Ok(findings)
+    Ok((findings, ml_scores))
 }
 
 /// Scan a file or directory tree. Symlinks are never followed;
@@ -1120,6 +1220,21 @@ pub fn scan_paths_with_cache(
     progress: &mut (dyn FnMut(Progress) + Send),
     cancel: &std::sync::atomic::AtomicBool,
 ) -> ScanReport {
+    scan_paths_with_ml(roots, hashes, publisher, cache, &NoShadowScorer, progress, cancel)
+}
+
+/// Multi-root scan with ML shadow scoring (scores land in
+/// report.ml_shadow_scores for the audit log; verdicts unchanged).
+#[allow(clippy::too_many_arguments)]
+pub fn scan_paths_with_ml(
+    roots: &[PathBuf],
+    hashes: &dyn HashLookup,
+    publisher: &dyn PublisherCheck,
+    cache: &dyn CleanCache,
+    ml: &dyn ShadowScorer,
+    progress: &mut (dyn FnMut(Progress) + Send),
+    cancel: &std::sync::atomic::AtomicBool,
+) -> ScanReport {
     use std::sync::atomic::Ordering;
     let mut merged = ScanReport {
         root: roots
@@ -1144,7 +1259,7 @@ pub fn scan_paths_with_cache(
                 current_path: p.current_path,
             });
         };
-        match scan_path_cancellable_with_cache(root, hashes, publisher, cache, &mut offset_progress, cancel) {
+        match scan_path_cancellable_with_ml(root, hashes, publisher, cache, ml, &mut offset_progress, cancel) {
             Ok(r) => {
                 merged.scanned_files += r.scanned_files;
                 merged.scanned_dirs += r.scanned_dirs;
@@ -1154,6 +1269,7 @@ pub fn scan_paths_with_cache(
                 merged.vanished += r.vanished;
                 merged.cached_files += r.cached_files;
                 merged.findings.extend(r.findings);
+                merged.ml_shadow_scores.extend(r.ml_shadow_scores);
             }
             Err(_) => merged.skipped += 1,
         }
@@ -1192,6 +1308,27 @@ pub fn scan_path_cancellable_with_cache(
     progress: &mut (dyn FnMut(Progress) + Send),
     cancel: &std::sync::atomic::AtomicBool,
 ) -> io::Result<ScanReport> {
+    scan_path_cancellable_with_ml(
+        root,
+        hashes,
+        publisher,
+        cache,
+        &NoShadowScorer,
+        progress,
+        cancel,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn scan_path_cancellable_with_ml(
+    root: &Path,
+    hashes: &dyn HashLookup,
+    publisher: &dyn PublisherCheck,
+    cache: &dyn CleanCache,
+    ml: &dyn ShadowScorer,
+    progress: &mut (dyn FnMut(Progress) + Send),
+    cancel: &std::sync::atomic::AtomicBool,
+) -> io::Result<ScanReport> {
     use std::sync::atomic::Ordering;
     lower_thread_priority();
     let meta = fs::symlink_metadata(root)?;
@@ -1213,7 +1350,7 @@ pub fn scan_path_cancellable_with_cache(
             modified_unix: modified_unix_of(&meta),
         };
         report.scanned_files = 1;
-        evaluate_dir(&[entry], root, true, hashes, publisher, cache, &mut report.known_publisher_count, &mut report.cached_files, &mut report.findings);
+        evaluate_dir(&[entry], root, true, hashes, publisher, cache, ml, &mut report.known_publisher_count, &mut report.cached_files, &mut report.findings, &mut report.ml_shadow_scores);
         finish(&mut report);
         return Ok(report);
     }
@@ -1290,12 +1427,14 @@ pub fn scan_path_cancellable_with_cache(
     let done = std::sync::atomic::AtomicU64::new(0);
     let found = std::sync::atomic::AtomicU64::new(0);
     let progress_mtx = std::sync::Mutex::new(progress);
-    let results: Vec<(usize, Vec<Finding>, u64, u64)> = std::thread::scope(|scope| {
+    let results: Vec<(usize, EvalOutcome)> =
+        std::thread::scope(|scope| {
         let handles: Vec<_> = (0..threads)
             .map(|_| {
                 scope.spawn(|| {
                     lower_thread_priority();
-                    let mut mine: Vec<(usize, Vec<Finding>, u64, u64)> = Vec::new();
+                    let mut mine: Vec<(usize, EvalOutcome)> =
+                        Vec::new();
                     loop {
                         if cancel.load(Ordering::Relaxed) {
                             break;
@@ -1304,9 +1443,10 @@ pub fn scan_path_cancellable_with_cache(
                         let Some(&(ci, ei)) = tasks.get(ti) else { break };
                         let ctx = &contexts[ci];
                         let e = &ctx.entries[ei];
-                        let (f, k, c) = eval_entry(ctx, root, e, hashes, publisher, cache);
+                        let (f, k, c, m) =
+                            eval_entry(ctx, root, e, hashes, publisher, cache, ml);
                         found.fetch_add(f.len() as u64, Ordering::Relaxed);
-                        mine.push((ti, f, k, c));
+                        mine.push((ti, (f, k, c, m)));
                         let d = done.fetch_add(1, Ordering::Relaxed) + 1;
                         if d.is_multiple_of(64) || d == tasks.len() as u64 {
                             if let Ok(mut cb) = progress_mtx.lock() {
@@ -1333,11 +1473,12 @@ pub fn scan_path_cancellable_with_cache(
         report.cancelled = true;
     }
     let mut results = results;
-    results.sort_by_key(|(ti, _, _, _)| *ti);
-    for (_, mut f, k, c) in results {
+    results.sort_by_key(|(ti, _)| *ti);
+    for (_, (mut f, k, c, mut m)) in results {
         report.findings.append(&mut f);
         report.known_publisher_count += k;
         report.cached_files += c;
+        report.ml_shadow_scores.append(&mut m);
     }
     finish(&mut report);
     Ok(report)
@@ -1349,6 +1490,12 @@ pub fn scan_path_cancellable_with_cache(
 pub fn apply_trust(report: &mut ScanReport, trusted: &HashSet<String>) -> usize {
     let before = report.findings.len();
     report.findings.retain(|f| match &f.sha256 {
+        Some(sha) => !trusted.contains(&sha.to_ascii_lowercase()),
+        None => true,
+    });
+    // Trusted files are not shadow-scored either (exploration
+    // design: not trusted, not cache-clean, not valid-publisher).
+    report.ml_shadow_scores.retain(|m| match &m.sha256 {
         Some(sha) => !trusted.contains(&sha.to_ascii_lowercase()),
         None => true,
     });
@@ -2070,6 +2217,68 @@ mod tests {
         assert_eq!(age_bucket(now, now - 90 * d), ("ageMonths", 3));
         assert_eq!(age_bucket(now, now - 730 * d), ("ageYears", 2));
         assert_eq!(age_bucket(now, now + d), ("ageToday", 0));
+    }
+
+    struct FixedScorer(f32);
+    impl ShadowScorer for FixedScorer {
+        fn score_pe(&self, data: &[u8]) -> Option<MlScore> {
+            data.starts_with(b"MZ").then_some(MlScore {
+                score: self.0,
+                model: "EMBER2024_Win64",
+            })
+        }
+    }
+
+    #[test]
+    fn ml_shadow_scores_without_changing_verdicts() {
+        // Even a near-1.0 shadow score must not flag, upgrade, or
+        // add a finding: unsigned PE keeps its plain unknown
+        // caution, a valid-publisher PE stays clean AND unscored,
+        // and a non-PE file is never scored.
+        let dir = temp_dir("ml-shadow");
+        write(&dir, "Downloads/mystery.exe", "MZ unsigned");
+        write(&dir, "Downloads/readme.txt", "MZ not a program");
+        let scan_ml = |verdict: PublisherVerdict| {
+            scan_path_cancellable_with_ml(
+                &dir,
+                &BuiltinHashes,
+                &FixedPublisher(verdict),
+                &NoCache,
+                &FixedScorer(0.999),
+                &mut |_| {},
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap()
+        };
+        let report = scan_ml(PublisherVerdict::Unsigned);
+        assert_eq!(report.danger_count, 0, "{:?}", rules(&report));
+        assert_eq!(report.caution_count, 1, "{:?}", rules(&report));
+        assert_eq!(report.findings[0].rule_id, "unknown_executable");
+        assert_eq!(report.ml_shadow_scores.len(), 1);
+        assert_eq!(report.ml_shadow_scores[0].name, "mystery.exe");
+        assert_eq!(report.ml_shadow_scores[0].score, 0.999);
+        assert!(report.ml_shadow_scores[0].sha256.is_some());
+        // Shadow scores never serialize to the UI.
+        let json = serde_json::to_string(&report).unwrap();
+        assert!(!json.contains("ml_shadow"), "{json}");
+        assert!(!json.contains("0.999"), "{json}");
+        // Broken signature is scored too.
+        let report = scan_ml(PublisherVerdict::Invalid { publisher: None });
+        assert_eq!(report.ml_shadow_scores.len(), 1);
+        assert_eq!(report.findings[0].rule_id, "broken_signature");
+        // Valid publisher: skipped entirely, still known-publisher.
+        let report = scan_ml(PublisherVerdict::Valid {
+            publisher: Some("Example Corp".into()),
+        });
+        assert_eq!(report.ml_shadow_scores.len(), 0);
+        assert_eq!(report.findings.len(), 0);
+        assert_eq!(report.known_publisher_count, 1);
+        // Trusted by hash: score dropped with the finding.
+        let mut report = scan_ml(PublisherVerdict::Unsigned);
+        let sha = report.ml_shadow_scores[0].sha256.clone().unwrap();
+        apply_trust(&mut report, &[sha].into_iter().collect());
+        assert_eq!(report.ml_shadow_scores.len(), 0);
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

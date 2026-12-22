@@ -10,7 +10,8 @@
 use crate::publisher::CachedPublisherCheck;
 use crate::scanner::{self, CombinedHashes, ScanReport, Verdict};
 use crate::quarantine::AuditLog;
-use crate::{sigpack, trust};
+use crate::state::{MlMode, PersistedState};
+use crate::{ml, sigpack, trust};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -102,33 +103,53 @@ pub struct Scanner {
     pack: Option<sigpack::PackHashes>,
     publisher: CachedPublisherCheck,
     trusted: std::collections::HashSet<String>,
+    /// EMBER2024 models for ML shadow scoring (empty when
+    /// ml_mode=off or the pack carries no verified models).
+    ml: ml::MlModels,
 }
 
 impl Scanner {
     pub fn open(data_dir: PathBuf) -> Self {
-        let pack = sigpack::load_installed(&data_dir).map(|(_, h)| h);
+        let loaded = sigpack::load_installed(&data_dir);
+        // ml_mode lives in the GUI state file; on Windows the
+        // config dir is the data dir, so state.json sits here.
+        // Missing/unreadable -> defaults (shadow), same as the GUI.
+        let ml_mode = PersistedState::load(&data_dir.join("state.json"))
+            .settings
+            .ml_mode;
+        let ml = match (&loaded, ml_mode) {
+            (Some((manifest, _)), MlMode::Shadow) => {
+                ml::MlModels::load_verified(&data_dir, manifest)
+            }
+            _ => ml::MlModels::default(),
+        };
+        let pack = loaded.map(|(_, h)| h);
         let publisher = CachedPublisherCheck::open(&data_dir);
         let trusted = trust::trusted_hashes(&data_dir);
-        Self { data_dir, pack, publisher, trusted }
+        Self { data_dir, pack, publisher, trusted, ml }
     }
 
     pub fn scan(&self, path: &Path) -> Result<ScanReport, String> {
         let combined = CombinedHashes { pack: self.pack.as_ref() };
         let mut report = if path.is_dir() {
-            scanner::scan_paths_with_publisher(
+            scanner::scan_paths_with_ml(
                 &[path.to_path_buf()],
                 &combined,
                 &self.publisher,
+                &scanner::NoCache,
+                &self.ml,
                 &mut |_| {},
                 &AtomicBool::new(false),
             )
         } else if path.exists() {
-            let findings = scanner::scan_single_file_with_publisher(path, &combined, &self.publisher)
-                .map_err(|e| e.to_string())?;
+            let (findings, ml_shadow_scores) =
+                scanner::scan_single_file_with_ml(path, &combined, &self.publisher, &self.ml)
+                    .map_err(|e| e.to_string())?;
             let mut r = ScanReport {
                 root: path.to_string_lossy().into_owned(),
                 scanned_files: 1,
                 findings,
+                ml_shadow_scores,
                 ..Default::default()
             };
             r.danger_count = r.findings.iter().filter(|f| f.verdict == Verdict::Berbahaya).count() as u64;
@@ -223,6 +244,21 @@ fn maybe_attach_parent_console(_machine_mode: bool) {}
 /// though no JagaPC window opened. One entry per danger finding.
 pub fn audit_danger_findings(data_dir: &Path, report: &ScanReport) {
     let log = AuditLog::open(data_dir.join("audit.jsonl"));
+    // ML shadow scores go to the audit log only — the CLI verdict
+    // and exit code above are computed from findings alone.
+    for m in &report.ml_shadow_scores {
+        log.append(
+            "ml_shadow_score",
+            serde_json::json!({
+                "context": "cli",
+                "name": m.name,
+                "path": m.path,
+                "sha256": m.sha256,
+                "score": m.score,
+                "model": m.model,
+            }),
+        );
+    }
     for f in report.findings.iter().filter(|f| f.verdict == Verdict::Berbahaya) {
         log.append(
             "cli_danger",

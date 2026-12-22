@@ -11,6 +11,7 @@ type Tab = "home" | "scan" | "quarantine" | "settings";
 type StateKey = "ok" | "bad" | "warn" | "scan";
 type UsbMode = "ask" | "auto" | "off";
 type DownloadMode = "ask" | "auto_quarantine" | "off";
+type MlMode = "off" | "shadow";
 const TABS: Tab[] = ["home", "scan", "quarantine", "settings"];
 const DOT: Record<StateKey, string> = { ok: "#16A34A", bad: "#DC2626", warn: "#F59E0B", scan: "#0284C7" };
 
@@ -23,7 +24,7 @@ interface Finding {
 }
 interface PackInfo {
   installed: boolean; version: string | null; created_at_unix: number | null;
-  total: number; signed: boolean; stale: boolean;
+  total: number; signed: boolean; stale: boolean; ml_models?: string[];
 }
 interface EngineStatus {
   state: string; version: string | null; source: string | null;
@@ -45,6 +46,7 @@ interface Settings {
   download_mode: DownloadMode; engine_on_download: boolean;
   copy_protection: boolean; auto_update: boolean; light_mode: boolean; keep_warm_minutes: number;
   autostart: boolean; context_menu: boolean; first_run_done: boolean; language: string;
+  ml_mode: MlMode;
 }
 interface DownloadAlert { finding: Finding; auto_quarantined: boolean }
 interface UpdateInfo {
@@ -67,6 +69,7 @@ interface Diagnostics {
   cache_entries: number; cache_bytes: number;
   pack_version: string | null; pack_age_days: number | null; pack_signed: boolean;
   engine_state: string; engine_version: string | null; quarantine_count: number;
+  ml_mode: string; ml_models: string[];
 }
 interface Progress { scanned_files: number; total_files?: number; scanned_dirs: number; findings: number; current_path: string }
 interface Drive { path: string; label: string }
@@ -405,6 +408,7 @@ export default function App() {
       `database: ${diag.pack_version ?? "builtin"} signed=${diag.pack_signed} age_days=${diag.pack_age_days ?? "?"}`,
       `engine: ${diag.engine_state}${diag.engine_version ? " " + diag.engine_version : ""}`,
       `quarantine: ${diag.quarantine_count}`,
+      `ml: mode=${diag.ml_mode} models=${diag.ml_models.join(",") || "none"}`,
     ].join("\n");
     try { await navigator.clipboard.writeText(text); setDiagMsg(t.settings.diagCopied); }
     catch (e) { setDiagMsg(plainError(e, t)); }
@@ -1225,6 +1229,14 @@ export default function App() {
             <label className="chk"><input type="checkbox" checked={settings?.context_menu ?? true}
               onChange={(e) => void updateSettings({ context_menu: e.target.checked })} />
               <span className="tx"><b>{t.settings.contextMenu}</b><small>{t.settings.contextMenuSub}</small></span></label>
+            <div className="chk"><span className="tx"><b>{t.settings.mlMode}</b><small>{t.settings.mlModeSub}</small></span>
+              <span className="st">
+                <select value={settings?.ml_mode ?? "shadow"}
+                  onChange={(e) => void updateSettings({ ml_mode: e.target.value as MlMode })}>
+                  <option value="shadow">{t.settings.mlShadow}</option>
+                  <option value="off">{t.settings.mlOff}</option>
+                </select>
+              </span></div>
             <label className="chk"><input type="checkbox" checked={settings?.light_mode ?? false}
               onChange={(e) => void updateSettings({ light_mode: e.target.checked })} />
               <span className="tx"><b>{t.settings.lightMode}</b><small>{t.settings.lightModeSub}</small></span></label>
@@ -1273,7 +1285,11 @@ export default function App() {
               })}</small>
               <small>{diag?.pack_age_days === null || diag?.pack_age_days === undefined
                 ? t.settings.diagPackBuiltin
-                : fmt(t.settings.diagPackAge, { days: diag.pack_age_days })}</small></span>
+                : fmt(t.settings.diagPackAge, { days: diag.pack_age_days })}</small>
+              <small>{fmt(t.settings.diagMl, {
+                mode: diag?.ml_mode ?? "shadow",
+                models: diag && diag.ml_models.length > 0 ? diag.ml_models.join(", ") : "—",
+              })}</small></span>
               <span className="st"><button className="btn" disabled={!diag} onClick={() => void copyDiagnostics()}>
                 {t.settings.diagCopy}</button></span></div>
             {diagMsg && <div className="chk"><span className="tx"><small>{diagMsg}</small></span></div>}
@@ -1374,6 +1390,7 @@ export default function App() {
                     [t.credits.sanesecurity, "https://sanesecurity.com"],
                     [t.credits.malwarebazaar, "https://bazaar.abuse.ch"],
                     [t.credits.yara, "https://virustotal.github.io/yara/"],
+                    [t.credits.ember, "https://huggingface.co/joyce8/EMBER2024-benchmark-models"],
                     [t.credits.stack, "https://tauri.app"],
                   ] as Array<[string, string]>).map(([text, url]) => (
                     <div className="chk" key={url}>

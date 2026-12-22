@@ -124,6 +124,11 @@ teknologi berikut bukan buatan kami:
   BSD-3-Clause) — mesin pencocokan pola; aturan awal di
   `signatures/yara/` ditulis sendiri, berawal dari ancaman yang
   umum di Indonesia dan relevan di mana pun.
+- **EMBER2024** (Elastic) — model deteksi pola program asing
+  (LightGBM, Windows 32/64-bit) untuk mode bayangan ML,
+  berlisensi Apache-2.0; model diunduh dari
+  [HuggingFace](https://huggingface.co/joyce8/EMBER2024-benchmark-models)
+  dan berjalan lokal, tanpa unggahan file.
 - **[Tauri](https://tauri.app)**, **[Rust](https://www.rust-lang.org)**,
   dan **[React](https://react.dev)** — fondasi aplikasi desktop ini
   (MIT/Apache-2.0).

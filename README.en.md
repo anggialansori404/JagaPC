@@ -126,6 +126,11 @@ technology below are not ours:
   BSD-3-Clause) — pattern-matching engine; the starter rules in
   `signatures/yara/` are written in-house, starting from threats
   common in Indonesia and relevant anywhere.
+- **EMBER2024** (Elastic) — unknown-program pattern-detection
+  models (LightGBM, 32/64-bit Windows) for ML shadow mode,
+  Apache-2.0 licensed; models are fetched from
+  [HuggingFace](https://huggingface.co/joyce8/EMBER2024-benchmark-models)
+  and run locally, with no file uploads.
 - **[Tauri](https://tauri.app)**, **[Rust](https://www.rust-lang.org)**,
   and **[React](https://react.dev)** — the foundation of this
   desktop app (MIT/Apache-2.0).

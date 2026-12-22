@@ -7,6 +7,19 @@ debug otomatis menambahkan bagian teratas berisi versi, commit, dan
 daftar perubahan build tersebut (dihasilkan CI dari riwayat commit);
 file ini sendiri tetap catatan tonggak yang dikurasi manual.
 
+## [0.8.0] - 2026-12-22
+
+### Ditambah
+- Deteksi pola program asing (ML, mode bayangan): program Windows
+  tanpa tanda tangan penerbit yang sah kini dinilai kemiripannya
+  dengan pola virus memakai model EMBER2024 (Apache-2.0) yang
+  berjalan lokal di PC ini, tanpa unggahan apa pun. Pada tahap ini
+  skor hanya dicatat di log audit/diagnostik untuk bahan pengujian
+  — hasil scan, peringatan, dan karantina tidak berubah sama
+  sekali. Bisa dimatikan di Pengaturan → Deteksi pola program
+  asing (ML). Model ikut paket tanda tangan bertanda tangan
+  digital yang sama dengan database virus.
+
 ## [0.7.0] - 2026-12-21
 
 ### Ditambah

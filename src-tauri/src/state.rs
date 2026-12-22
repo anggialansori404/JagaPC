@@ -32,6 +32,19 @@ pub enum DownloadMode {
     Off,
 }
 
+/// ML pattern-detection mode. Shadow (default): EMBER2024 models
+/// score unsigned/broken PE files and the score is recorded in the
+/// audit/scan log + diagnostics only — verdicts never change.
+/// Off: no scoring at all. There is deliberately no "enforce" mode
+/// yet; that ships only after shadow false-positive data is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MlMode {
+    Off,
+    #[default]
+    Shadow,
+}
+
 fn default_true() -> bool { true }
 fn default_keep_warm() -> u32 { 15 }
 
@@ -63,6 +76,9 @@ pub struct Settings {
     pub context_menu: bool,
     /// First-run welcome shown + acknowledged.
     pub first_run_done: bool,
+    /// ML shadow scoring (see MlMode). Default shadow.
+    #[serde(default)]
+    pub ml_mode: MlMode,
     /// "system" | "id" | "en" — mirrors the frontend language pref so
     /// the tray menu can speak the same language as the UI.
     pub language: String,
@@ -83,6 +99,7 @@ impl Default for Settings {
             autostart: true,
             context_menu: true,
             first_run_done: false,
+            ml_mode: MlMode::Shadow,
             language: "system".into(),
         }
     }
@@ -272,18 +289,23 @@ mod tests {
         // Missing file -> defaults.
         let loaded = PersistedState::load(&path);
         assert!(loaded.settings.usb_protection);
+        // ML defaults to shadow, including for pre-ML state files
+        // that have no ml_mode key at all.
+        assert_eq!(loaded.settings.ml_mode, MlMode::Shadow);
         assert_eq!(loaded.settings.usb_mode, UsbMode::Ask);
         assert!(loaded.last_scan.is_none());
 
         let mut state = PersistedState::default();
         state.settings.usb_mode = UsbMode::Auto;
         state.settings.language = "en".into();
+        state.settings.ml_mode = MlMode::Off;
         state.last_scan = Some(summary(0, 1));
         state.save(&path).unwrap();
 
         let loaded = PersistedState::load(&path);
         assert_eq!(loaded.settings.usb_mode, UsbMode::Auto);
         assert_eq!(loaded.settings.language, "en");
+        assert_eq!(loaded.settings.ml_mode, MlMode::Off);
         assert_eq!(loaded.last_scan.unwrap().caution_count, 1);
 
         // Corrupt file -> defaults, never a crash.
