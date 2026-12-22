@@ -156,7 +156,7 @@
     "auditLegend": "Catatan Terakhir",
     "auditEmpty": "Belum ada catatan.",
     "exportDone": "Catatan diekspor ke {path}.",
-    "auditBroken": "Peringatan: catatan ini diubah di luar JagaPC (rantai integritas putus). Hati-hati mempercayai catatan di bawah."
+    "auditBroken": "Peringatan: sebagian catatan tidak bisa diverifikasi (rantai integritas putus — diubah di luar JagaPC, atau ada catatan yang hilang). Catatan setelah titik putus yang rantainya benar terverifikasi lagi."
   },
   "settings": {
     "title": "Pengaturan",

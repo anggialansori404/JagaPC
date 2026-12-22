@@ -156,7 +156,7 @@
     "auditLegend": "Recent Log",
     "auditEmpty": "No log entries yet.",
     "exportDone": "Log exported to {path}.",
-    "auditBroken": "Warning: this log has been modified outside JagaPC (integrity chain broken). Treat entries below with suspicion."
+    "auditBroken": "Warning: some entries in this log could not be verified (integrity chain broken — modified outside JagaPC, or an entry is missing). Entries after the break that chain correctly are verified again."
   },
   "settings": {
     "title": "Settings",

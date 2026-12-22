@@ -174,18 +174,26 @@ impl AppState {
     /// Record ML shadow scores in the audit log (the scan log /
     /// diagnostics record). One event per scored file.
     fn audit_ml_shadow(&self, context: &str, scores: &[scanner::MlShadowScore]) {
-        for m in scores {
-            self.audit_log(
-                "ml_shadow_score",
-                serde_json::json!({
-                    "context": context,
-                    "name": m.name,
-                    "path": m.path,
-                    "sha256": m.sha256,
-                    "score": m.score,
-                    "model": m.model,
-                }),
-            );
+        // One serialized batch append: per-entry appends raced
+        // other writers and broke the audit hash chain.
+        if let Some(log) = self.audit() {
+            let events: Vec<(String, serde_json::Value)> = scores
+                .iter()
+                .map(|m| {
+                    (
+                        "ml_shadow_score".to_string(),
+                        serde_json::json!({
+                            "context": context,
+                            "name": m.name,
+                            "path": m.path,
+                            "sha256": m.sha256,
+                            "score": m.score,
+                            "model": m.model,
+                        }),
+                    )
+                })
+                .collect();
+            log.append_batch(&events);
         }
     }
     fn engine_status(&self) -> engine::EngineStatus {

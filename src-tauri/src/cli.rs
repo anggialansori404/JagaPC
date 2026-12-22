@@ -245,20 +245,27 @@ fn maybe_attach_parent_console(_machine_mode: bool) {}
 pub fn audit_danger_findings(data_dir: &Path, report: &ScanReport) {
     let log = AuditLog::open(data_dir.join("audit.jsonl"));
     // ML shadow scores go to the audit log only — the CLI verdict
-    // and exit code above are computed from findings alone.
-    for m in &report.ml_shadow_scores {
-        log.append(
-            "ml_shadow_score",
-            serde_json::json!({
-                "context": "cli",
-                "name": m.name,
-                "path": m.path,
-                "sha256": m.sha256,
-                "score": m.score,
-                "model": m.model,
-            }),
-        );
-    }
+    // and exit code above are computed from findings alone. One
+    // serialized batch: per-entry appends raced the GUI writer
+    // and broke the audit hash chain.
+    let events: Vec<(String, serde_json::Value)> = report
+        .ml_shadow_scores
+        .iter()
+        .map(|m| {
+            (
+                "ml_shadow_score".to_string(),
+                serde_json::json!({
+                    "context": "cli",
+                    "name": m.name,
+                    "path": m.path,
+                    "sha256": m.sha256,
+                    "score": m.score,
+                    "model": m.model,
+                }),
+            )
+        })
+        .collect();
+    log.append_batch(&events);
     for f in report.findings.iter().filter(|f| f.verdict == Verdict::Berbahaya) {
         log.append(
             "cli_danger",

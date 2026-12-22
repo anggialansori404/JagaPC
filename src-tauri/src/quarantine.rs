@@ -17,6 +17,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub fn now_unix() -> u64 {
@@ -536,38 +537,107 @@ pub struct AuditLog {
     path: PathBuf,
 }
 
+/// Cross-process audit append lock: an exclusively-created lock
+/// file beside the log, spun on briefly, stolen when stale (a
+/// crashed writer must not silence the log forever).
+struct AuditFileLock {
+    path: PathBuf,
+}
+
+impl AuditFileLock {
+    fn acquire(log_path: &Path) -> Option<Self> {
+        let path = log_path.with_extension("jsonl.lock");
+        for _ in 0..400 {
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+            {
+                Ok(_) => return Some(Self { path }),
+                Err(_) => {
+                    let stale = fs::metadata(&path)
+                        .and_then(|m| m.modified())
+                        .map(|t| t.elapsed().map(|d| d.as_secs() > 10).unwrap_or(false))
+                        .unwrap_or(false);
+                    if stale {
+                        let _ = fs::remove_file(&path);
+                    } else {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                }
+            }
+        }
+        // Never block the app on the log: after ~2 s append anyway
+        // (the in-process mutex still serializes this process).
+        None
+    }
+}
+
+impl Drop for AuditFileLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
 impl AuditLog {
     pub fn open(path: PathBuf) -> Self {
         Self { path }
     }
 
     pub fn append(&self, event: &str, detail: serde_json::Value) {
-        let prev_hash = match self.read_all().last() {
+        self.append_batch(&[(event.to_string(), detail)]);
+    }
+
+    /// Append many entries as one serialized unit: the prev-hash
+    /// read and the write happen under a process-wide mutex plus a
+    /// cross-process lock file (GUI + CLI/MangCopy gate append to
+    /// the same log), and the batch lands in a single write. The
+    /// old per-entry read-then-append raced concurrent writers:
+    /// two appends read the same prev_hash (or interleaved lines),
+    /// breaking the chain for every entry after the collision
+    /// (Sir's 22 Dec audit CSV: 65 chain_ok=false from one batch).
+    pub fn append_batch(&self, events: &[(String, serde_json::Value)]) {
+        if events.is_empty() {
+            return;
+        }
+        static AUDIT_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+        let _guard = AUDIT_LOCK
+            .get_or_init(|| Mutex::new(()))
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(parent) = self.path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _file_lock = AuditFileLock::acquire(&self.path);
+        let mut prev_hash = match self.read_all().last() {
             None => AUDIT_GENESIS.to_string(),
             Some(last) if !last.hash.is_empty() => last.hash.clone(),
             Some(last) => legacy_anchor(last),
         };
-        let ts_unix = now_unix();
-        let hash = audit_hash(&prev_hash, ts_unix, event, &detail);
-        let entry = AuditEntry {
-            ts_unix,
-            event: event.to_string(),
-            detail,
-            prev_hash,
-            hash,
-            chain_ok: true,
-        };
-        if let Some(parent) = self.path.parent() {
-            let _ = fs::create_dir_all(parent);
+        let mut buf = String::new();
+        for (event, detail) in events {
+            let ts_unix = now_unix();
+            let hash = audit_hash(&prev_hash, ts_unix, event, detail);
+            let entry = AuditEntry {
+                ts_unix,
+                event: event.clone(),
+                detail: detail.clone(),
+                prev_hash: prev_hash.clone(),
+                hash: hash.clone(),
+                chain_ok: true,
+            };
+            if let Ok(line) = serde_json::to_string(&entry) {
+                buf.push_str(&line);
+                buf.push('\n');
+            }
+            prev_hash = hash;
         }
         if let Ok(mut file) = fs::OpenOptions::new()
             .create(true)
             .append(true)
             .open(&self.path)
         {
-            if let Ok(line) = serde_json::to_string(&entry) {
-                let _ = writeln!(file, "{line}");
-            }
+            let _ = file.write_all(buf.as_bytes());
         }
     }
 
@@ -584,20 +654,19 @@ impl AuditLog {
         // previous hash and recompute exactly, else it (and the
         // trust in everything after it) is marked broken.
         let mut expected = AUDIT_GENESIS.to_string();
-        let mut broken = false;
         for e in &mut entries {
             if e.hash.is_empty() {
-                e.chain_ok = !broken;
+                e.chain_ok = true;
                 expected = legacy_anchor(e);
                 continue;
             }
-            let ok = !broken
-                && e.prev_hash == expected
+            // Per-entry verdict with resync: one broken link (a
+            // lost/raced entry, or a tampered one) marks that
+            // entry, but later entries that chain correctly from
+            // it verify again instead of all reading false. The
+            // break itself stays visible via chain_intact()/UI.
+            e.chain_ok = e.prev_hash == expected
                 && e.hash == audit_hash(&e.prev_hash, e.ts_unix, &e.event, &e.detail);
-            e.chain_ok = ok;
-            if !ok {
-                broken = true;
-            }
             expected = e.hash.clone();
         }
         entries
@@ -964,6 +1033,61 @@ mod tests {
         )
         .unwrap();
         assert!(!log2.chain_intact());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn audit_concurrent_appends_keep_chain_intact() {
+        let base = temp_dir("audit-race");
+        let path = base.join("audit.jsonl");
+        // Many threads, each with its own AuditLog handle (like GUI
+        // scan thread + watcher + CLI), appending batches at once.
+        let handles: Vec<_> = (0..8)
+            .map(|t| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    let log = AuditLog::open(path);
+                    for i in 0..25 {
+                        log.append_batch(&[(
+                            "ml_shadow_score".to_string(),
+                            serde_json::json!({"thread": t, "i": i, "score": 0.5}),
+                        )]);
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        let log = AuditLog::open(path);
+        let entries = log.read_all();
+        assert_eq!(entries.len(), 200);
+        assert!(log.chain_intact(), "concurrent appends broke the chain");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn audit_chain_resyncs_after_one_broken_link() {
+        let base = temp_dir("audit-resync");
+        let path = base.join("audit.jsonl");
+        let log = AuditLog::open(path.clone());
+        log.append("a", serde_json::json!({}));
+        log.append("b", serde_json::json!({}));
+        log.append("c", serde_json::json!({}));
+        // Delete the middle entry: c's prev link breaks, but a
+        // later append chaining from c must verify again.
+        let lines: Vec<String> = fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .map(|l| l.to_string())
+            .collect();
+        fs::write(&path, format!("{}\n{}\n", lines[0], lines[2])).unwrap();
+        log.append("d", serde_json::json!({}));
+        let entries = log.read_all();
+        assert!(entries[0].chain_ok);
+        assert!(!entries[1].chain_ok, "broken link stays marked");
+        assert!(entries[2].chain_ok, "chain resyncs after the break");
+        assert!(!log.chain_intact(), "break remains visible overall");
         let _ = fs::remove_dir_all(&base);
     }
 }
