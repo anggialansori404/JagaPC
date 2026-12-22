@@ -16,6 +16,7 @@ const P: Record<string, JSX.Element> = {
   clock: (<><circle cx="12" cy="12" r="9" fill="#F5F3EC" stroke="#475569" strokeWidth="1.8"/><path d="M12 7v5l3.5 2" fill="none" stroke="#1A1A1A" strokeWidth="2" strokeLinecap="round"/></>),
   pause: (<><rect x="6" y="5" width="4" height="14" fill="#475569"/><rect x="14" y="5" width="4" height="14" fill="#475569"/></>),
   stop: (<rect x="6" y="6" width="12" height="12" fill="#DC2626" stroke="#7F1D1D"/>),
+  folder: (<><path d="M3 6a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" fill="#FCD34D" stroke="#92400E" strokeWidth="1.3"/><path d="M3 9h18v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" fill="#FDE68A" stroke="#92400E" strokeWidth="1.3"/></>),
   x: (<path d="M6 6l12 12M18 6L6 18" stroke="#991B1B" strokeWidth="2.6" strokeLinecap="round"/>),
 };
 export const BtnIcon = ({ name }: { name: string }) => (

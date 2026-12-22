@@ -241,6 +241,7 @@
     "legend": "Scan Folder / Drive",
     "pathLabel": "Location to scan",
     "pathPlaceholder": "Example: E:\\ or C:\\Users\\Name\\Downloads",
+    "browse": "Browse…",
     "scanNow": "Scan Now",
     "scanning": "Scanning…",
     "summary": "{files} files scanned · {danger} dangerous · {caution} caution · {known} known publisher",

@@ -2,6 +2,7 @@ import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useS
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { exit } from "@tauri-apps/plugin-process";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { LanguagePref, loadPref, messages, resolveLocale, savePref } from "./i18n";
 import { BtnIcon, LampIcon, ShieldJ } from "./icons";
 import changelogMd from "./changelog.generated.md?raw";
@@ -227,6 +228,18 @@ export default function App() {
 
   const scanUsbDrive = useCallback((drive: string) =>
     runScanCommand("scan_usb", { drive }), [runScanCommand]);
+
+  // Native folder picker; manual paste in the path field still works.
+  const pickFolder = useCallback(async () => {
+    try {
+      const picked = await openDialog({
+        directory: true, multiple: false,
+        title: t.scanReal.pathLabel,
+        defaultPath: scanPath.trim() || undefined,
+      });
+      if (typeof picked === "string" && picked) setScanPath(picked);
+    } catch { /* cancelled / browser dev: keep typed path */ }
+  }, [t, scanPath]);
 
   useEffect(() => {
     void refreshState();
@@ -782,7 +795,7 @@ export default function App() {
       <div className="menu" onMouseLeave={() => setMenuOpen(null)}>
         {([
           ["file", t.menu.file, [
-            [t.menu.scanFolder, () => { setTab("scan"); setTimeout(() => pathInputRef.current?.focus(), 50); }],
+            [t.menu.scanFolder, () => { setTab("scan"); void pickFolder(); }],
             [t.menu.quarantine, () => setTab("quarantine")],
             [t.menu.quit, () => void exit(0)],
           ]],
@@ -1008,6 +1021,9 @@ export default function App() {
                 <input ref={pathInputRef} className="pathinput" value={scanPath} placeholder={t.scanReal.pathPlaceholder}
                   onChange={(e) => setScanPath(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter" && scanPath.trim()) void runScanCommand("scan_path", { path: scanPath.trim() }); }} />
+                <button className="btn" disabled={scanning} onClick={() => void pickFolder()}>
+                  <BtnIcon name="folder" />{t.scanReal.browse}
+                </button>
                 <button className="btn primary" disabled={scanning || !scanPath.trim()}
                   onClick={() => void runScanCommand("scan_path", { path: scanPath.trim() })}>
                   <BtnIcon name="usb" />{scanning ? t.scanReal.scanning : t.scanReal.scanNow}

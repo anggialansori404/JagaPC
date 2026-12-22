@@ -1742,6 +1742,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // Load persisted settings + last scan from app config dir.
             let state = app.state::<Arc<AppState>>();

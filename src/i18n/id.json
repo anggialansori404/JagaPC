@@ -241,6 +241,7 @@
     "legend": "Scan Folder / Drive",
     "pathLabel": "Lokasi yang diperiksa",
     "pathPlaceholder": "Contoh: E:\\ atau C:\\Users\\Nama\\Downloads",
+    "browse": "Pilih Folder…",
     "scanNow": "Scan Sekarang",
     "scanning": "Sedang memeriksa…",
     "summary": "{files} file diperiksa · {danger} berbahaya · {caution} hati-hati · {known} dikenal dari penerbitnya",
