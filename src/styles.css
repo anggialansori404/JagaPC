@@ -81,3 +81,16 @@ h1{font-size:17px;margin:2px 0 5px;color:#083344}
 .changelog ul{margin:4px 0 8px;padding-left:20px}
 .changelog li{margin:3px 0}
 .changelog p{margin:4px 0 8px}
+
+/* Mini splash (manual/first/update only; never silent boot) */
+.splashwrap{position:fixed;inset:0;z-index:90;background:#ECE9E2;display:flex;align-items:center;justify-content:center;padding:18px}
+.splashcard{width:340px;max-width:100%;background:#fff;color:#102A43;border:2px solid #083344;box-shadow:3px 3px 0 #9DB3AD;font-family:Tahoma,sans-serif}
+.splashhead{background:#083344;color:#fff;padding:12px 14px;display:flex;gap:10px;align-items:center}
+.splashname{font-size:20px;font-weight:700;line-height:1;color:#fff}
+.splashtag{color:#B7E4D7;font-size:10px;margin-top:3px}
+.splashver{margin-left:auto;font-size:10px;color:#B7E4D7}
+.splashbody{padding:12px 14px}
+.splashtitle{font-size:12px;font-weight:700;color:#102A43}
+.splashbar{height:12px;border:1px solid #7D938C;background:#EEF4F1;box-shadow:inset 1px 1px 2px #B9C9C3;margin:9px 0 7px;overflow:hidden}
+.splashbar i{display:block;height:100%;background:linear-gradient(#35B779,#0A7D4F);transition:width .25s ease}
+.splashstage{font-size:11px;color:#40566B}

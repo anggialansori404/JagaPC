@@ -328,6 +328,24 @@ fn http_get(url: &str, progress: &mut dyn FnMut(u64, Option<u64>)) -> io::Result
 
 /// Download the rolling pack release, verify, and atomically install.
 /// Progress reports hashes.bin bytes (the big file).
+/// Splash/auto path: fetch the manifest first and download the
+/// full pack only when the version actually changed. Returns
+/// None when already current (no 16 MB re-download per launch).
+pub fn download_and_install_if_newer(
+    data_dir: &Path,
+    progress: &mut dyn FnMut(u64, Option<u64>),
+) -> io::Result<Option<PackManifest>> {
+    let manifest_bytes = http_get(&format!("{PACK_BASE_URL}/manifest.json"), &mut |_, _| {})?;
+    let remote: PackManifest = serde_json::from_slice(&manifest_bytes)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+    if let Some((installed, _)) = load_installed(data_dir) {
+        if installed.version == remote.version {
+            return Ok(None);
+        }
+    }
+    download_and_install(data_dir, progress).map(Some)
+}
+
 pub fn download_and_install(
     data_dir: &Path,
     progress: &mut dyn FnMut(u64, Option<u64>),

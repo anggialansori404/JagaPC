@@ -170,3 +170,5 @@ Do not redraw. Only named deltas, freeze everything else.
   nav is Beranda/Scan/Karantina/Pengaturan. No placeholder data.
 - Shell is 100vh flex: header + tabs fixed, content scrolls, status
   bar pinned to the bottom, always visible.
+
+- Mini splash (22 Dec 2026, approved mockup): compact 340px classic card, navy header, shield-J, smooth sunken progress bar. Manual launch / first run / after update ONLY — never silent autostart boot. Real database check stage (download only if pack version changed).

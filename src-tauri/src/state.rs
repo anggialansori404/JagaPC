@@ -130,6 +130,12 @@ pub struct PersistedState {
     /// Last signature-pack update check (auto-check at most daily).
     #[serde(default)]
     pub last_pack_check_unix: u64,
+    /// Last app version that showed the splash (manual launch).
+    /// A change means "after update" -> splash again. Silent
+    /// autostart never stamps it, so the update splash waits for
+    /// the next manual open instead of flashing at boot.
+    #[serde(default)]
+    pub last_seen_version: String,
 }
 
 impl PersistedState {

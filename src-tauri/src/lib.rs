@@ -1617,6 +1617,78 @@ async fn install_app_update(
     app.restart();
 }
 
+#[derive(serde::Serialize)]
+struct LaunchInfo {
+    show_splash: bool,
+    first_run: bool,
+    updated: bool,
+    version: String,
+}
+
+/// Splash gate: manual launch / first run / after update only.
+/// Silent autostart (--hidden) never shows it and never stamps
+/// last_seen_version, so an update splash waits for manual open.
+fn splash_decision(hidden: bool, first_run: bool, last_seen: &str, current: &str) -> (bool, bool) {
+    let updated = !last_seen.is_empty() && last_seen != current;
+    (!hidden, updated || first_run)
+}
+
+#[tauri::command]
+fn launch_info(state: State<'_, Arc<AppState>>) -> LaunchInfo {
+    let hidden = start_hidden(&std::env::args().collect::<Vec<_>>());
+    let current = env!("CARGO_PKG_VERSION").to_string();
+    let (first_run, last_seen) = {
+        let p = state.persisted.lock().unwrap();
+        (!p.settings.first_run_done, p.last_seen_version.clone())
+    };
+    let (show_splash, updated) = splash_decision(hidden, first_run, &last_seen, &current);
+    if show_splash {
+        state.persisted.lock().unwrap().last_seen_version = current.clone();
+        state.save();
+    }
+    LaunchInfo { show_splash, first_run, updated, version: current }
+}
+
+/// Splash database stage: check for a newer pack, download only
+/// if changed. Never fails the splash: offline returns "offline",
+/// auto-update off returns "skipped".
+#[tauri::command]
+async fn splash_db_check(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<String, String> {
+    let state = state.inner().clone();
+    let auto_update = state.persisted.lock().unwrap().settings.auto_update;
+    if !auto_update {
+        return Ok("skipped".into());
+    }
+    let Some(dir) = state.data_path() else { return Ok("offline".into()); };
+    let app2 = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let mut progress = |done: u64, total: Option<u64>| {
+            let percent = total.and_then(|t| (done * 100).checked_div(t));
+            let _ = app2.emit("pack-progress", percent);
+        };
+        sigpack::download_and_install_if_newer(&dir, &mut progress)
+    }).await;
+    match result {
+        Ok(Ok(Some(manifest))) => {
+            state.reload_pack();
+            state.persisted.lock().unwrap().last_pack_check_unix = now_unix();
+            state.audit_log("pack_updated", serde_json::json!({
+                "version": manifest.version, "total": manifest.counts.total,
+                "signed": manifest.signed, "auto": true, "splash": true,
+            }));
+            state.save();
+            emit_state(&app);
+            Ok("updated".into())
+        }
+        Ok(Ok(None)) => {
+            state.persisted.lock().unwrap().last_pack_check_unix = now_unix();
+            state.save();
+            Ok("current".into())
+        }
+        _ => Ok("offline".into()),
+    }
+}
+
 /// USB insertion watch: poll removable drives every 2s; on a new drive
 /// (and protection enabled + mode not Off) show the window and emit
 /// "usb-inserted" — the frontend prompts or auto-scans per usb_mode.
@@ -1817,7 +1889,9 @@ pub fn run() {
             check_app_update,
             install_app_update,
             open_url,
-            take_pending_scan
+            take_pending_scan,
+            launch_info,
+            splash_db_check
         ])
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             show_main(app);
@@ -1920,7 +1994,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod launch_tests {
-    use super::{mangcopy_detected_in, start_hidden, url_allowed};
+    use super::{mangcopy_detected_in, splash_decision, start_hidden, url_allowed};
 
     fn args(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
@@ -1962,6 +2036,17 @@ mod launch_tests {
         assert!(!url_allowed("https://evil.example/?x=https://www.clamav.net"));
         assert!(!url_allowed("http://www.clamav.net"));
         assert!(!url_allowed("https://github.com/anggialansori404/Other"));
+    }
+
+    #[test]
+    fn splash_never_on_silent_boot() {
+        // hidden autostart: no splash even first run / after update
+        assert_eq!(splash_decision(true, true, "0.7.0", "0.8.0"), (false, true));
+        assert_eq!(splash_decision(true, false, "0.8.0", "0.8.0"), (false, false));
+        // manual: splash; updated flag only on version change/first
+        assert_eq!(splash_decision(false, false, "0.7.0", "0.8.0"), (true, true));
+        assert_eq!(splash_decision(false, false, "0.8.0", "0.8.0"), (true, false));
+        assert_eq!(splash_decision(false, true, "", "0.8.0"), (true, true));
     }
 
     #[test]

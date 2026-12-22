@@ -456,5 +456,15 @@
     "network": "Network problem. Check your internet connection, then try again.",
     "timeout": "The connection timed out. Try again in a moment.",
     "generic": "Something went wrong. Try again; if it keeps happening, copy the scan log and send it for debugging. ({message})"
+  },
+  "splash": {
+    "title": "Preparing protection…",
+    "tagline": "Second-layer antivirus",
+    "checking": "Virus database: checking for updates…",
+    "downloading": "Virus database: downloading update… {percent}%",
+    "updated": "Virus database updated.",
+    "current": "Virus database is up to date.",
+    "offline": "No connection — using the existing database.",
+    "skipped": "Auto-update is off — using the existing database."
   }
 }

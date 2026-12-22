@@ -456,5 +456,15 @@
     "network": "Masalah jaringan. Periksa koneksi internet, lalu coba lagi.",
     "timeout": "Koneksi kehabisan waktu. Coba lagi sebentar lagi.",
     "generic": "Ada yang tidak beres. Coba lagi; kalau terus terjadi, salin log scan dan kirim untuk diperiksa. ({message})"
+  },
+  "splash": {
+    "title": "Menyiapkan perlindungan…",
+    "tagline": "Antivirus lapisan kedua",
+    "checking": "Database virus: memeriksa pembaruan…",
+    "downloading": "Database virus: mengunduh pembaruan… {percent}%",
+    "updated": "Database virus diperbarui.",
+    "current": "Database virus sudah terbaru.",
+    "offline": "Tidak ada koneksi — memakai database yang ada.",
+    "skipped": "Pembaruan otomatis mati — memakai database yang ada."
   }
 }
