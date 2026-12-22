@@ -26,8 +26,9 @@ Windows Defender stays the main antivirus.*
 - **Lokal sepenuhnya** — tanpa cloud, tanpa upload, tanpa telemetri.
   Yang keluar dari PC hanya unduhan paket tanda tangan dan update
   aplikasi yang bertanda tangan.
-- **Ringan** — installer ~2,3 MB, install per-user tanpa admin,
-  database hash ~540 ribu tanda tangan dari database ClamAV.
+- **Ringan** — installer ~5,5 MB, install per-user tanpa admin,
+  database hash ~550 ribu tanda tangan dari ClamAV, Sanesecurity,
+  dan MalwareBazaar.
 - **Bahasa Indonesia + English** — mengikuti bahasa Windows, bisa
   diganti manual di Pengaturan.
 
@@ -39,8 +40,9 @@ Windows Defender stays the main antivirus.*
 - Aturan lokal: shortcut worm, autorun.inf, atribut hidden/system,
   ekstensi ganda (`invoice.pdf.exe`), script dropper, penyamaran
   dokumen
-- Paket tanda tangan hash (md5/sha1/sha256) dari database ClamAV,
-  diperbarui harian, diverifikasi tanda tangan ed25519
+- Paket tanda tangan hash (md5/sha1/sha256) dari ClamAV,
+  Sanesecurity, dan MalwareBazaar, diperbarui harian, diverifikasi
+  tanda tangan ed25519; lapisan pola YARA untuk varian
 - Pengenalan penerbit Authenticode: installer bertanda tangan valid
   (Firefox, Brave, AnyDesk…) tidak jadi noise "tidak dikenal";
   tanda tangan rusak justru ditandai
@@ -81,8 +83,9 @@ dari kanal debug.
   butuh mesin ClamAV opsional.
 - Program asing tanpa tanda tangan penerbit = "Hati-hati", dan itu
   memang disengaja.
-- Mesin ClamAV butuh unduhan ~215 MB dan ~1,2 GB RAM saat scan
-  lengkap; mati total saat santai.
+- Mesin ClamAV butuh unduhan paket ~215 MB + database mesin
+  ~110 MB saat aktivasi pertama, dan ~1,2 GB RAM saat scan lengkap;
+  mati total saat santai.
 - Konsol kantor (satu layar untuk banyak PC) belum dibuat.
 
 ## Stack & develop

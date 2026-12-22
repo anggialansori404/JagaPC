@@ -53,7 +53,8 @@ Coba satu-satu, lalu kabari hasilnya:
 - [ ] **Update database** — tombol Update Database mengunduh
       database virus terbaru. Berhasil? Berapa lama?
 - [ ] **Mesin ClamAV (opsional)** — di Pengaturan ada "Mesin Scan
-      Lengkap · ClamAV". Sekali unduh sekitar 160 MB, untuk scan
+      Lengkap · ClamAV". Aktivasi pertama mengunduh paket mesin
+      sekitar 215 MB + database virus mesin sekitar 110 MB, untuk scan
       mendalam yang membongkar isi file. Coba aktifkan dan jalankan
       Scan Lengkap pada satu folder. (Lewati saja kalau koneksi atau
       RAM terbatas — JagaPC tetap melindungi tanpa ini.)
@@ -68,7 +69,7 @@ Kirim ke developer (atau buat Issue di repo GitHub ini) dengan:
 
 1. **Screenshot** layar saat masalah terjadi.
 2. **Versi JagaPC** — lihat di Pengaturan → Tentang, contohnya
-   `0.6.2-debug.11`.
+   `0.7.0-debug.55`.
 3. **Langkah-langkahnya** — kamu klik apa, lalu apa yang terjadi,
    dan seharusnya bagaimana.
 4. Kalau file bersih dituduh berbahaya: sebutkan nama file dan
