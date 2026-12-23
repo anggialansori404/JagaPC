@@ -1,6 +1,10 @@
-# JagaPC
+# JagaPC — Antivirus Lapisan Kedua untuk Windows (Proteksi Flashdisk USB & Unduhan)
 
 [Bahasa Indonesia](README.md) · [English](README.en.md)
+
+[![Downloads](https://img.shields.io/github/downloads/anggialansori404/JagaPC/total)](https://github.com/anggialansori404/JagaPC/releases) [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)
+
+![JagaPC — antivirus Windows proteksi USB](docs/social-preview.png)
 
 **Antivirus lapisan kedua untuk semua PC Windows** — proteksi
 flashdisk USB dan file unduhan, dengan Windows Defender tetap
@@ -8,7 +12,10 @@ sebagai antivirus utama. Lahir di Indonesia, tempat virus shortcut
 flashdisk masih jadi masalah sehari-hari di warnet, sekolah, dan
 kantor kecil — tapi ancaman yang sama ada di mana-mana, jadi
 JagaPC dibuat untuk siapa saja. Antarmuka dwibahasa: Bahasa
-Indonesia + English.
+Indonesia + English. Alternatif Smadav modern: antivirus
+flashdisk dan pembersih virus shortcut untuk PC Windows.
+
+**[⬇ Download JagaPC](https://github.com/anggialansori404/JagaPC/releases)** — installer Windows, install per-user tanpa admin.
 
 ![JagaPC](mockups/icon/jagapc-shield-j-192.png)
 
@@ -154,3 +161,14 @@ provisioning mesin memverifikasi origin TLS, struktur zip, dan
 keberadaan clamd.
 
 Signature sources: official ClamAV database hashes, Sanesecurity hash signatures (ftp.swin.edu.au mirror), MalwareBazaar by abuse.ch recent hashes (requires free Auth-Key secret `ABUSECH_AUTH_KEY`; skipped when unset), plus JagaPC own signatures. Verify each source's redistribution terms before commercial release.
+
+Kode sumber JagaPC berlisensi [MIT](LICENSE).
+
+---
+
+## Aplikasi lain dari MangDev
+
+- [JagaPC](https://github.com/anggialansori404/JagaPC) — antivirus lapisan kedua untuk Windows, proteksi flashdisk USB & unduhan
+- [MangDrive](https://github.com/anggialansori404/MangDrive) — penyimpanan cloud Telegram untuk Android
+- [MangArus](https://github.com/anggialansori404/MangArus) — meter kecepatan internet & pemantau kuota Android
+- [MangCopy](https://github.com/anggialansori404/MangCopy) — copy file cepat & aman untuk Windows, alternatif TeraCopy

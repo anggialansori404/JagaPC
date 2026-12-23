@@ -1,6 +1,10 @@
-# JagaPC
+# JagaPC — Second-Layer Antivirus for Windows (USB Flash-Drive & Download Protection)
 
 [Bahasa Indonesia](README.md) · [English](README.en.md)
+
+[![Downloads](https://img.shields.io/github/downloads/anggialansori404/JagaPC/total)](https://github.com/anggialansori404/JagaPC/releases) [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)
+
+![JagaPC — Windows antivirus with USB protection](docs/social-preview.png)
 
 **A second-layer antivirus for every Windows PC** — USB flash-drive
 and download protection, with Windows Defender staying the main
@@ -8,6 +12,12 @@ antivirus. Born in Indonesia, where shortcut-virus flash drives are
 still an everyday problem in internet cafés, schools, and small
 offices — but the same threats exist everywhere, so JagaPC is built
 for anyone. Bilingual interface: English + Bahasa Indonesia.
+
+A modern Smadav alternative: USB antivirus and shortcut-virus
+cleaner for Windows PCs. *Antivirus flashdisk untuk Windows —
+proteksi USB dan unduhan, pembersih virus shortcut.*
+
+**[⬇ Download JagaPC](https://github.com/anggialansori404/JagaPC/releases)** — Windows installer, per-user install, no admin needed.
 
 ![JagaPC](mockups/icon/jagapc-shield-j-192.png)
 
@@ -160,3 +170,14 @@ hash signatures (ftp.swin.edu.au mirror), MalwareBazaar by abuse.ch
 recent hashes (requires free Auth-Key secret `ABUSECH_AUTH_KEY`;
 skipped when unset), plus JagaPC own signatures. Verify each
 source's redistribution terms before commercial release.
+
+JagaPC source code is [MIT](LICENSE)-licensed.
+
+---
+
+## More from MangDev
+
+- [JagaPC](https://github.com/anggialansori404/JagaPC) — second-layer antivirus for Windows, USB & download protection
+- [MangDrive](https://github.com/anggialansori404/MangDrive) — Telegram cloud storage for Android
+- [MangArus](https://github.com/anggialansori404/MangArus) — internet speed meter & data-usage monitor for Android
+- [MangCopy](https://github.com/anggialansori404/MangCopy) — fast, reliable file copy for Windows, a TeraCopy alternative
