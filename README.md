@@ -4,7 +4,7 @@
 
 [![Downloads](https://img.shields.io/github/downloads/anggialansori404/JagaPC/total)](https://github.com/anggialansori404/JagaPC/releases) [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 
-![JagaPC — antivirus Windows proteksi USB](docs/social-preview.png)
+![JagaPC — antivirus Windows proteksi USB](docs/banner.png)
 
 **Antivirus lapisan kedua untuk semua PC Windows** — proteksi
 flashdisk USB dan file unduhan, dengan Windows Defender tetap

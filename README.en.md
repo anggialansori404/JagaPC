@@ -4,7 +4,7 @@
 
 [![Downloads](https://img.shields.io/github/downloads/anggialansori404/JagaPC/total)](https://github.com/anggialansori404/JagaPC/releases) [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE) ![Platform](https://img.shields.io/badge/platform-Windows-lightgrey)
 
-![JagaPC — Windows antivirus with USB protection](docs/social-preview.png)
+![JagaPC — Windows antivirus with USB protection](docs/banner.png)
 
 **A second-layer antivirus for every Windows PC** — USB flash-drive
 and download protection, with Windows Defender staying the main
