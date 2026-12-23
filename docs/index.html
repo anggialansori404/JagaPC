@@ -1,62 +1,120 @@
 <!DOCTYPE html>
-<html lang="id">
-<head>
-<meta charset="utf-8">
+<html lang="id"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JagaPC — Antivirus Lapis Kedua untuk Windows, Pembersih Virus Shortcut Flashdisk</title>
-<meta name="description" content="JagaPC adalah antivirus lapis kedua untuk Windows bergaya Smadav: perlindungan USB flashdisk dan download, pembersih virus shortcut, Defender tetap antivirus utama. Gratis dan open source.">
-<meta property="og:title" content="JagaPC — Antivirus Lapis Kedua untuk Windows, Pembersih Virus Shortcut Flashdisk">
-<meta property="og:description" content="JagaPC adalah antivirus lapis kedua untuk Windows bergaya Smadav: perlindungan USB flashdisk dan download, pembersih virus shortcut, Defender tetap antivirus utama. Gratis dan open source.">
-<meta property="og:image" content="https://anggialansori404.github.io/JagaPC/social-preview.png">
-<meta property="og:url" content="https://anggialansori404.github.io/JagaPC/">
+<link rel="canonical" href="https://bio.mangdev.net/JagaPC/">
+<meta property="og:title" content="JagaPC — Antivirus Lapis Kedua untuk Windows">
+<meta property="og:description" content="Pelindung flashdisk & download, pembersih virus shortcut. Defender tetap antivirus utama. Gratis dan open source.">
+<meta property="og:image" content="https://bio.mangdev.net/JagaPC/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="canonical" href="https://anggialansori404.github.io/JagaPC/">
+<meta name="description" content="JagaPC adalah antivirus lapis kedua untuk Windows bergaya Smadav: perlindungan USB flashdisk dan download, pembersih virus shortcut, Defender tetap antivirus utama. Gratis dan open source.">
 <style>
-:root{--c:#1a7f37}
-*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#1c2430;background:#f7f9fb;line-height:1.6}
-.wrap{max-width:860px;margin:0 auto;padding:48px 20px 64px}
-h1{font-size:3rem;margin:0 0 8px;letter-spacing:-.02em}
-.tag{font-size:1.25rem;color:#445;margin:0 0 28px}
-img.hero{width:100%;border-radius:16px;border:1px solid #dde3ea;margin:8px 0 32px}
-.btns{display:flex;gap:12px;flex-wrap:wrap;margin:0 0 36px}
-a.btn{background:var(--c);color:#fff;text-decoration:none;font-weight:700;padding:14px 26px;border-radius:12px}
-a.btn.alt{background:#fff;color:#1c2430;border:1px solid #ccd4de}
-h2{margin:36px 0 12px}ul{padding-left:22px}li{margin:8px 0}
-.meta{color:#667;font-size:.95rem}
-footer{margin-top:56px;padding-top:20px;border-top:1px solid #dde3ea;color:#667;font-size:.95rem}
-footer a{color:var(--c)}
-</style>
-<script type="application/ld+json">
-{"@context":"https://schema.org","@type":"SoftwareApplication","name":"JagaPC","description":"JagaPC adalah antivirus lapis kedua untuk Windows bergaya Smadav: perlindungan USB flashdisk dan download, pembersih virus shortcut, Defender tetap antivirus utama. Gratis dan open source.","url":"https://anggialansori404.github.io/JagaPC/","downloadUrl":"https://github.com/anggialansori404/JagaPC/releases/latest","author":{"@type":"Person","name":"Anggi Al Ansori"}}
-</script>
-</head>
-<body>
-<main class="wrap">
-<h1>JagaPC</h1>
-<p class="tag">Antivirus lapis kedua untuk Windows — pelindung flashdisk &amp; download, pembersih virus shortcut. Defender tetap yang utama.</p>
+*{box-sizing:border-box}
+body{margin:0;background:#3a6ea5;background:linear-gradient(180deg,#5a8ab5,#3a6ea5 320px,#2f5c8a);
+font-family:Tahoma,Verdana,"Segoe UI",sans-serif;color:#111;font-size:15px;line-height:1.65}
+.window{max-width:920px;margin:28px auto 48px;background:#ece9d8;border:2px solid #083344;
+border-radius:10px 10px 4px 4px;box-shadow:0 18px 50px rgba(0,0,0,.45);overflow:hidden}
+.titlebar{background:linear-gradient(180deg,#0e4a63,#083344);color:#fff;padding:10px 16px;
+display:flex;align-items:center;gap:12px}
+.titlebar img{width:34px;height:34px;background:#fff;border:2px outset #d8d4c0;padding:2px}
+.titlebar .t{font-weight:bold;font-size:19px;letter-spacing:.01em}
+.titlebar .s{font-size:12.5px;color:#bfe3d8}
+.titlebar .sp{flex:1}
+.titlebar a{color:#fff;font-size:13px}
+.menubar{background:#ece9d8;border-bottom:1px solid #c9c4ab;padding:6px 16px;font-size:13.5px}
+.menubar a{color:#111;text-decoration:none;margin-right:20px}
+.menubar a:hover{text-decoration:underline}
+.body{padding:26px 34px 10px;background:#f7f5ec}
+@media(max-width:700px){.body{padding:20px 18px 6px}.window{margin:0;border-radius:0;border:none}}
+.status-lamp{background:#fff;border:2px inset #d8d4c0;padding:14px 18px;display:flex;gap:16px;align-items:center;margin-bottom:26px}
+.lamp{width:44px;height:44px;flex:none;background:#0a7d4f;color:#fff;font-size:26px;font-weight:bold;
+display:flex;align-items:center;justify-content:center;border:2px outset #7fc9a8}
+.status-lamp b{font-size:17px;letter-spacing:.04em}
+.status-lamp span{display:block;color:#444;font-size:13.5px}
+h1{font-size:clamp(1.9rem,4.6vw,2.9rem);line-height:1.15;margin:0 0 14px;color:#083344;letter-spacing:-.01em}
+.lead{font-size:16.5px;color:#333;max-width:700px;margin:0 0 24px}
+.btns{display:flex;gap:14px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+a.btn{background:linear-gradient(180deg,#12a05f,#0a7d4f);color:#fff;text-decoration:none;font-weight:bold;
+padding:13px 30px;border:2px outset #7fc9a8;font-size:16px}
+a.btn:active{border-style:inset}
+a.btn.alt{background:#ece9d8;color:#111;border:2px outset #fff;font-weight:normal}
+.meta{font-size:13px;color:#555;margin-bottom:8px}
+fieldset{border:1px solid #b8b294;margin:30px 0;padding:6px 22px 16px;background:#fbfaf3}
+legend{font-weight:bold;color:#083344;padding:0 8px;font-size:16px}
+ul{padding-left:22px;margin:10px 0}li{margin:9px 0}
+table{width:100%;border-collapse:collapse;background:#fff;border:2px inset #d8d4c0;margin:14px 0}
+th{background:#083344;color:#fff;text-align:left;padding:9px 12px;font-size:13.5px}
+td{padding:9px 12px;border-bottom:1px solid #e3dfca}
+td.yes{color:#0a7d4f;font-weight:bold}
+.alert{background:#fff8e1;border:1px solid #d9b23c;padding:14px 18px;margin:14px 0}
+code{font-family:"Courier New",monospace;background:#fff;border:1px solid #d8d4c0;padding:1px 6px}
+h3{color:#083344;margin:20px 0 6px;font-size:16px}
+p{margin:8px 0}
+.statusbar{background:#ece9d8;border-top:1px solid #c9c4ab;padding:7px 14px;display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px}
+.statusbar span{border:1px inset #d8d4c0;padding:3px 12px;background:#f4f1e2}
+footer{text-align:center;color:#dbe9f5;font-size:13px;padding:0 16px 36px}
+footer a{color:#fff}
+</style></head><body>
+<div class="window">
+<div class="titlebar"><img src="icon.png" alt="Ikon JagaPC">
+<div><div class="t">JagaPC</div><div class="s">Antivirus lapis kedua untuk Windows</div></div>
+<div class="sp"></div><a href="https://github.com/anggialansori404/JagaPC">GitHub</a></div>
+<div class="menubar"><a href="#fitur">Fitur</a><a href="#cakupan">Cakupan</a><a href="#faq">Tanya Jawab</a><a href="https://github.com/anggialansori404/JagaPC/releases/latest">Download</a></div>
+
+<div class="body">
+<div class="status-lamp"><div class="lamp">✓</div>
+<div><b>TERLINDUNGI</b><span>USB &amp; download dijaga · Defender tetap antivirus utama · tanpa iklan, tanpa telemetry</span></div></div>
+
+<h1>Flashdisk aman, download terjaga.<br>Defender tetap yang utama.</h1>
+<p class="lead">JagaPC adalah antivirus lapis kedua bergaya Smadav untuk Windows: menjaga USB flashdisk
+dan folder download, membersihkan virus shortcut, dan mengembalikan file aslimu —
+tanpa mengganggu Windows Defender.</p>
 <div class="btns">
-<a class="btn" href="https://github.com/anggialansori404/JagaPC/releases/latest">Download gratis</a>
-<a class="btn alt" href="https://github.com/anggialansori404/JagaPC">Lihat di GitHub</a>
+<a class="btn" href="https://github.com/anggialansori404/JagaPC/releases/latest">⬇ Download Gratis</a>
+<a class="btn alt" href="https://github.com/anggialansori404/JagaPC">Lihat Source di GitHub</a>
 </div>
-<img class="hero" src="social-preview.png" alt="JagaPC — JagaPC adalah antivirus lapis kedua untuk Windows bergaya Smadav: perlindungan USB flashdisk dan download, pembersih virus shortcut, Defender tetap antivirus utama. Gratis dan open source." width="1280" height="640">
-<p class="meta">Windows 10/11 · Gratis · Open source (MIT)</p>
-<h2>Fitur utama</h2>
+<p class="meta">Windows 10/11 · install per-user, tanpa admin · gratis &amp; open source (MIT)</p>
+
+<fieldset id="fitur"><legend>Di mana JagaPC membantu</legend>
 <ul>
-<li>Perlindungan USB: virus shortcut di flashdisk terdeteksi dan file asli dikembalikan</li>
-<li>Scan download otomatis, karantina terenkripsi</li>
-<li>Database ~550 ribu signature (ClamAV + Sanesecurity + MalwareBazaar) + YARA</li>
-<li>Ringan, tanpa iklan, tanpa telemetry — semua lokal di PC kamu</li>
-<li>Bahasa Indonesia &amp; English, update otomatis bertanda tangan</li>
-</ul>
-<h2>Cara install</h2>
-<p>Klik <strong>Download gratis</strong> di atas, ambil file rilis terbaru untuk perangkat kamu, lalu install seperti biasa. Update berikutnya datang otomatis dari dalam aplikasi.</p>
-<footer>
-<p>JagaPC dibuat oleh <a href="https://github.com/anggialansori404">Anggi Al Ansori</a> (MangDev), Indonesia.
-Aplikasi lain: <a href="https://anggialansori404.github.io/JagaPC/">JagaPC</a> ·
-<a href="https://anggialansori404.github.io/MangArus/">MangArus</a> ·
-<a href="https://anggialansori404.github.io/MangDrive/">MangDrive</a> ·
-<a href="https://anggialansori404.github.io/MangCopy/">MangCopy</a></p>
-</footer>
-</main>
-</body>
-</html>
+<li><b>Virus shortcut flashdisk.</b> File asli yang disembunyikan worm shortcut terdeteksi, dibersihkan, dan dikembalikan — satu tombol: “Bersihkan &amp; Kembalikan File Saya”.</li>
+<li><b>Download mencurigakan.</b> Folder download dipantau; file berbahaya ditahan sebelum sempat diklik dua kali.</li>
+<li><b>Database besar, tetap ringan.</b> ±550 ribu signature dari ClamAV, Sanesecurity, dan MalwareBazaar, plus aturan YARA.</li>
+<li><b>Jujur soal file tak dikenal.</b> Ditandai “Hati-hati: belum dikenal” — tidak pernah pura-pura bilang aman.</li>
+<li><b>Scan saat copy.</b> Bila MangCopy terpasang, file berbahaya ditolak sebelum satu byte pun mendarat.</li>
+</ul></fieldset>
+
+<fieldset><legend>Di mana JagaPC tidak menggantikan</legend>
+<div class="alert"><b>JagaPC bukan pengganti Windows Defender.</b> Defender tetap antivirus utama dengan
+proteksi real-time penuh. JagaPC lapis kedua untuk celah klasik: flashdisk warnet, virus shortcut,
+dan file download yang asal klik.</div></fieldset>
+
+<fieldset id="cakupan"><legend>Cakupan perlindungan</legend>
+<table>
+<tr><th>Permukaan</th><th>Scan otomatis</th><th>Karantina</th><th>Kembalikan file</th></tr>
+<tr><td>USB flashdisk</td><td class="yes">Ya</td><td class="yes">Ya</td><td class="yes">Ya</td></tr>
+<tr><td>Folder download</td><td class="yes">Ya</td><td class="yes">Ya</td><td>—</td></tr>
+<tr><td>Copy file (MangCopy)</td><td class="yes">Ya</td><td>Ditahan</td><td>—</td></tr>
+<tr><td>Scan manual folder/file</td><td class="yes">Ya</td><td class="yes">Ya</td><td class="yes">Ya</td></tr>
+</table></fieldset>
+
+<fieldset><legend>Penting diketahui</legend>
+<ul>
+<li><b>Install tanpa admin</b> — per-user di <code>%LOCALAPPDATA%</code>, tanpa prompt UAC.</li>
+<li><b>Semua lokal</b> — tidak ada cloud scan, upload file, akun, atau telemetry.</li>
+<li><b>Karantina terenkripsi</b> — vault ChaCha20-Poly1305, audit log hash-chained.</li>
+<li><b>Update bertanda tangan</b> — dari GitHub Releases, terverifikasi.</li>
+</ul></fieldset>
+
+<fieldset id="faq"><legend>Tanya jawab</legend>
+<h3>Bentrok dengan Defender?</h3><p>Tidak. Defender jalan penuh, JagaPC menjaga USB dan download.</p>
+<h3>Gratis?</h3><p>Gratis dan open source (MIT). Tidak ada versi premium, tidak ada iklan.</p>
+<h3>Data saya dikirim ke mana?</h3><p>Ke mana-mana tidak. Semua scan lokal; satu-satunya koneksi adalah cek update ke GitHub.</p>
+</fieldset>
+</div>
+
+<div class="statusbar"><span>Terlindungi</span><span>Database: ±550 ribu signature</span><span>Mesin: ClamAV + YARA</span><span>Ancaman: 0</span></div>
+</div>
+<footer>JagaPC dibuat oleh <a href="https://bio.mangdev.net/">Anggi Al Ansori (MangDev)</a>, Indonesia ·
+<a href="https://bio.mangdev.net/MangArus/">MangArus</a> · <a href="https://bio.mangdev.net/MangDrive/">MangDrive</a> · <a href="https://bio.mangdev.net/MangCopy/">MangCopy</a></footer>
+</body></html>
