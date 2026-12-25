@@ -1237,7 +1237,9 @@ async fn warm_engine(app: AppHandle, state: State<'_, Arc<AppState>>) -> Result<
     let dir = match state.data_path() { Some(d) => d, None => return Ok(false) };
     tauri::async_runtime::spawn_blocking(move || {
         let mut progress = |stage: &str| { let _ = app.emit("engine-warm-stage", stage); };
-        engine::warm_up(&dir, &state.daemon, &mut progress)
+        let r = engine::warm_up(&dir, &state.daemon, &mut progress);
+        if let Err(e) = &r { let _ = app.emit("engine-warm-stage", format!("error:{e}")); }
+        r
     }).await.map_err(|e| e.to_string())?.map_err(|e| e.to_string())
 }
 

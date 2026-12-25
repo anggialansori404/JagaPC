@@ -267,6 +267,8 @@ pub fn clamd_conf_with_db(data_dir: &Path, db_path: &Path) -> String {
          ReadTimeout 3600\n\
          CommandReadTimeout 3600\n\
          Bytecode yes\n\
+         BytecodeSecurity TrustSigned\n\
+         BytecodeTimeout 10000\n\
          ScanPE yes\n\
          ScanELF yes\n\
          ScanOLE2 yes\n\
@@ -664,6 +666,8 @@ pub struct Daemon {
     /// Deep scans in flight. The keep-warm reaper must never stop
     /// clamd mid-scan (it killed long scans -> os error 10060).
     busy: AtomicUsize,
+    warming: AtomicBool,
+    last_warm_fail: Mutex<Option<Instant>>,
 }
 
 impl Daemon {
@@ -674,6 +678,8 @@ impl Daemon {
             start_lock: Mutex::new(()),
             cancel: AtomicBool::new(false),
             busy: AtomicUsize::new(0),
+            warming: AtomicBool::new(false),
+            last_warm_fail: Mutex::new(None),
         }
     }
     pub fn touch(&self) {
@@ -788,7 +794,7 @@ fn engine_log_tail(data_dir: &Path) -> String {
 /// ReadTimeout and will close IDSESSIONs mid-scan; a warm engine
 /// running it must be restarted once, not reused.
 pub fn conf_is_current(text: &str) -> bool {
-    text.contains("ReadTimeout 3600") && text.contains("CommandReadTimeout 3600")
+    text.contains("ReadTimeout 3600") && text.contains("CommandReadTimeout 3600") && text.contains("BytecodeTimeout 10000")
 }
 
 fn ensure_daemon(
@@ -875,6 +881,13 @@ fn ensure_daemon(
     // A previous child that no longer answers PING is hung or dead;
     // stop it so the new clamd can bind the port (stale-port guard).
     daemon.stop();
+    // Orphan clamd from a previous run may hold the port while
+    // still loading (no PING yet): ask it to shut down so the
+    // fresh engine can bind instead of dying on the port.
+    if let Ok(mut s) = clamd_connect(Duration::from_secs(1)) {
+        let _ = s.write_all(b"zSHUTDOWN\0");
+        std::thread::sleep(Duration::from_millis(500));
+    }
     // Silent spawn: no console window; startup output goes to a
     // log file (clamd.conf LogFile covers runtime logging).
     let stdout_log = fs::OpenOptions::new()
@@ -908,9 +921,9 @@ fn ensure_daemon(
     *daemon.child.lock().unwrap() = Some(child);
     progress("loading");
     // Database load is genuinely slow on some PCs (Sir: 2:44 and
-    // counting). Readiness is activity-based: base 3 minutes,
+    // counting). Readiness is activity-based: base 2 minutes,
     // extended while clamd.log keeps growing (it logs each .cvd
-    // as it parses), hard cap 10 minutes. Log lines surface as
+    // as it parses), hard cap 6 minutes. Log lines surface as
     // progress detail so the wait is legible, not a frozen lie.
     let log_path = managed_dir(data_dir).join("clamd.log");
     let started = Instant::now();
@@ -966,8 +979,8 @@ fn ensure_daemon(
                 "engine warm-up cancelled",
             ));
         }
-        let idle_limit = Duration::from_secs(180);
-        let hard_cap = Duration::from_secs(600);
+        let idle_limit = Duration::from_secs(120);
+        let hard_cap = Duration::from_secs(360);
         if last_activity.elapsed() > idle_limit || started.elapsed() > hard_cap {
             daemon.stop();
             return Err(io::Error::other(format!(
@@ -994,8 +1007,20 @@ pub fn warm_up(
     if find_exe(&managed_dir(data_dir), "clamd").is_none() && detect_system().is_none() {
         return Ok(false);
     }
+    // Single-flight + failure cooldown: hover/tab re-entry must
+    // never queue repeated 6-minute loads (Sir: 22:06 loading).
+    if daemon.warming.swap(true, Ordering::Relaxed) { return Ok(true); }
+    if let Some(t) = *daemon.last_warm_fail.lock().unwrap() {
+        if t.elapsed() < Duration::from_secs(120) {
+            daemon.warming.store(false, Ordering::Relaxed);
+            return Err(io::Error::other("engine_connection_failed: mesin belum siap, coba lagi sebentar lagi atau klik Deep Scan"));
+        }
+    }
     daemon.cancel.store(false, Ordering::Relaxed);
-    ensure_daemon(data_dir, daemon, false, progress)?;
+    let r = ensure_daemon(data_dir, daemon, false, progress);
+    daemon.warming.store(false, Ordering::Relaxed);
+    if r.is_err() { *daemon.last_warm_fail.lock().unwrap() = Some(Instant::now()); }
+    r?;
     Ok(true)
 }
 

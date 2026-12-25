@@ -175,7 +175,7 @@ export default function App() {
   useEffect(() => { document.documentElement.lang = locale; document.title = t.app.title; }, [locale, t]);
   // Elapsed timer while the engine loads/scans, so the wait is legible.
   useEffect(() => {
-    if (!deepStage && !(warmStage && warmStage !== "ready")) return;
+    if (!deepStage && !(warmStage && warmStage !== "ready" && !warmStage.startsWith("error"))) return;
     if (deepStartRef.current === null) deepStartRef.current = Date.now();
     const id = setInterval(() => {
       if (deepStartRef.current) setDeepElapsed(Math.floor((Date.now() - deepStartRef.current) / 1000));
@@ -1135,10 +1135,11 @@ export default function App() {
                 : deepStage === "restarting" ? t.scanReal.deepRestarting
                 : deepStage === "scanning" ? t.scanReal.deepScanning
                 : deepStage === "ready" || warmStage === "ready" ? t.scanReal.deepReady
+                : warmStage?.startsWith("error") ? t.scanReal.deepConnFailed
                 : deepStage?.startsWith("loading") || warmStage?.startsWith("loading") ? t.scanReal.deepLoading
                 : t.scanReal.deepStarting,
                 { elapsed: `${Math.floor(deepElapsed / 60)}:${String(deepElapsed % 60).padStart(2, "0")}` })}
-              {(() => { const d = (deepStage?.startsWith("loading:") ? deepStage.slice(8) : warmStage?.startsWith("loading:") ? warmStage.slice(8) : ""); return d ? <><br /><span style={{ opacity: 0.75 }}>{d}</span></> : null; })()}
+              {(() => { const d = (deepStage?.startsWith("loading:") ? deepStage.slice(8) : warmStage?.startsWith("loading:") ? warmStage.slice(8) : warmStage?.startsWith("error:") ? warmStage.slice(6) : ""); return d ? <><br /><span style={{ opacity: 0.75 }}>{d}</span></> : null; })()}
             </small></span></div>}
           </fieldset>
           {scanning && (<>
