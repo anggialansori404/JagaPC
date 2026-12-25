@@ -695,7 +695,9 @@ impl Daemon {
         self.last_used.lock().unwrap().elapsed().as_secs()
     }
     pub fn cancel_warm(&self) {
-        self.cancel.store(true, Ordering::Relaxed);
+        if self.warming.load(Ordering::Relaxed) && !self.busy() {
+            self.cancel.store(true, Ordering::Relaxed);
+        }
     }
     pub fn running(&self) -> bool {
         self.child.lock().unwrap().is_some()
@@ -1019,9 +1021,19 @@ pub fn warm_up(
     daemon.cancel.store(false, Ordering::Relaxed);
     let r = ensure_daemon(data_dir, daemon, false, progress);
     daemon.warming.store(false, Ordering::Relaxed);
-    if r.is_err() { *daemon.last_warm_fail.lock().unwrap() = Some(Instant::now()); }
-    r?;
-    Ok(true)
+    match r {
+        Ok(()) => Ok(true),
+        // Leaving the Scan tab cancels background warm-up by design.
+        // That is idle, not failure: no cooldown, no error surface.
+        Err(e) if e.kind() == io::ErrorKind::Interrupted => {
+            progress("idle");
+            Ok(false)
+        }
+        Err(e) => {
+            *daemon.last_warm_fail.lock().unwrap() = Some(Instant::now());
+            Err(e)
+        }
+    }
 }
 
 /// Ensure clamd is up (starting it if needed) and scan a path.
@@ -1042,6 +1054,10 @@ pub fn deep_scan(
             cancelled: false,
         });
     }
+    // Explicit Deep Scan always starts fresh: a cancelled or
+    // failed background warm-up must never block it.
+    daemon.cancel.store(false, Ordering::Relaxed);
+    *daemon.last_warm_fail.lock().unwrap() = None;
     daemon.begin_scan();
     let result = deep_scan_inner(data_dir, daemon, target, progress, scan_progress, cancel);
     daemon.end_scan();

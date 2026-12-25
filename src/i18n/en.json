@@ -310,6 +310,7 @@
     "deepReady": "Engine ready — Deep Scan will start instantly.",
     "vanishedNote": "{n} file(s) vanished during the scan (possibly quarantined by Defender) — skipped, scan finished anyway.",
     "cachedNote": "{n} unchanged file(s) skipped from scan cache.",
+    "deepWarmFailed": "The engine is not ready yet. Click Deep Scan to start it and scan. {message}",
     "deepConnFailed": "The ClamAV engine disconnected mid-scan and could not be reconnected. Try again; if it keeps failing, check the log below. {message}",
     "deepRestarting": "Engine connection lost — restarting the ClamAV engine… ({elapsed})",
     "deepProgressLine": "{files}/{total} files checked · {percent}% · {findings} findings"

@@ -310,6 +310,7 @@
     "deepReady": "Mesin siap — Scan Lengkap langsung jalan.",
     "vanishedNote": "{n} file hilang saat scan (mungkin dikarantina Defender) — dilewati, scan tetap selesai.",
     "cachedNote": "{n} file tidak berubah, dilewati dari cache scan.",
+    "deepWarmFailed": "Mesin belum siap. Klik Scan Lengkap untuk menyalakan mesin dan mulai scan. {message}",
     "deepConnFailed": "Mesin ClamAV terputus di tengah scan dan gagal disambung ulang. Coba lagi; kalau tetap gagal, periksa log di bawah ini. {message}",
     "deepRestarting": "Koneksi ke mesin terputus — menyalakan ulang mesin ClamAV… ({elapsed})",
     "deepProgressLine": "{files}/{total} file diperiksa · {percent}% · {findings} temuan"

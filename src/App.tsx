@@ -303,7 +303,7 @@ export default function App() {
       listen<Progress>("scan-progress", (e) => setProgress(e.payload)),
       listen<number | null>("pack-progress", (e) => setPackPercent(e.payload)),
       listen<string>("deep-scan-stage", (e) => setDeepStage(e.payload)),
-      listen<string>("engine-warm-stage", (e) => setWarmStage(e.payload)),
+      listen<string>("engine-warm-stage", (e) => setWarmStage(e.payload === "idle" ? null : e.payload)),
       listen("tray-quick-scan", () => { void runScanCommand("scan_quick", {}); }),
       listen<string>("context-scan", (e) => { void runScanCommand("scan_path", { path: e.payload }); }),
       listen<DownloadAlert>("download-alert", (e) => setDownloadAlert(e.payload)),
@@ -527,7 +527,7 @@ export default function App() {
     if (!scanPath.trim()) { setScanError(t.scanReal.deepNeedPath); return; }
     if (settings?.light_mode) { setScanError(t.scanReal.deepLightMode); return; }
     if (appState?.engine.state !== "ready") { setScanError(t.scanReal.deepNotInstalled); return; }
-    deepStartRef.current = Date.now(); setDeepElapsed(0); setDeepStage("starting");
+    setWarmStage(null); setScanError(null); deepStartRef.current = Date.now(); setDeepElapsed(0); setDeepStage("starting");
     try {
       await runScanCommand("deep_scan", { path: scanPath.trim() });
     } finally { setDeepStage(null); deepStartRef.current = null; }
@@ -1135,7 +1135,7 @@ export default function App() {
                 : deepStage === "restarting" ? t.scanReal.deepRestarting
                 : deepStage === "scanning" ? t.scanReal.deepScanning
                 : deepStage === "ready" || warmStage === "ready" ? t.scanReal.deepReady
-                : warmStage?.startsWith("error") ? t.scanReal.deepConnFailed
+                : warmStage?.startsWith("error") ? t.scanReal.deepWarmFailed
                 : deepStage?.startsWith("loading") || warmStage?.startsWith("loading") ? t.scanReal.deepLoading
                 : t.scanReal.deepStarting,
                 { elapsed: `${Math.floor(deepElapsed / 60)}:${String(deepElapsed % 60).padStart(2, "0")}` })}
